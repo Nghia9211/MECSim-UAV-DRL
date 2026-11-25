@@ -1,0 +1,105 @@
+"""H6 evolutionary policy search: warm start = SHORTEST_FINISH, optimiser mechanics. Needs build-mec.ps1."""
+import unittest
+
+import numpy as np
+
+from .mec_env import MecEnv, shortest_finish
+from .mec_evo import (ALGOS, LOCAL_FINISH, N, SIZES, UAV_ALIVE, UAV_FINISH, chooser, initial_theta,
+                      objective_key, objective_scores)
+from .mec_rl import run_episode
+
+
+class WarmStartTests(unittest.TestCase):
+    def test_initial_policies_decide_like_shortest_finish(self):
+        rng = np.random.default_rng(0)
+        for policy in SIZES:
+            choose = chooser(policy, initial_theta(policy))
+            for _ in range(2000):
+                x = rng.random(N)
+                x[UAV_ALIVE] = float(rng.random() < 0.9)
+                want = int(x[UAV_ALIVE] == 1 and x[UAV_FINISH] < x[LOCAL_FINISH])
+                self.assertEqual(choose(x, {}, None), want, policy)
+
+    def test_sizes(self):
+        self.assertEqual(SIZES["linear"], 20)
+        self.assertEqual(SIZES["mlp8"], 19 * 8 + 8 + 8 + 1)
+        for policy, n in SIZES.items():
+            self.assertEqual(initial_theta(policy).shape, (n,))
+
+    def test_initial_policy_matches_java_shortest_finish(self):
+        env = MecEnv(model_file="experiments/v21-main-model.json", model={"preemptive": True, "arrival_window_s": 60},
+                     layout_seed=51)
+        try:
+            ref = run_episode(env, lambda o, i, e: shortest_finish(i), 51, 503)["metrics"]
+            for policy in SIZES:
+                got = run_episode(env, chooser(policy, initial_theta(policy)), 51, 503)["metrics"]
+                ref["decision_ns_mean"] = got["decision_ns_mean"]
+                self.assertEqual(got, ref, policy)
+        finally:
+            env.close()
+
+
+class OptimiserTests(unittest.TestCase):
+    def test_each_optimiser_improves_a_noisy_quadratic(self):
+        target = np.linspace(-1, 1, 20)
+        f = lambda th: float(np.sum((th - target) ** 2))
+        for name, cls in ALGOS.items():
+            rng = np.random.default_rng(1)
+            opt = cls(np.zeros(20), rng, 24, 0.2)
+            start = f(np.zeros(20))
+            for _ in range(60):
+                X = opt.ask()
+                opt.tell([f(x) + 0.01 * rng.standard_normal() for x in X])
+            self.assertLess(f(opt.current()), 0.5 * start, name)
+
+    def test_de_keeps_the_better_of_target_and_trial(self):
+        rng = np.random.default_rng(2)
+        opt = ALGOS["de"](np.zeros(5), rng, 6, 0.2)
+        X = opt.ask()
+        self.assertEqual(len(X), 12)
+        f = [1.0] * 6 + [0.0, 2.0, 0.0, 2.0, 0.0, 2.0]
+        before = [p.copy() for p in opt.pop]
+        trials = [t.copy() for t in opt.trials]
+        opt.tell(f)
+        for i in range(6):
+            np.testing.assert_array_equal(opt.pop[i], trials[i] if i % 2 == 0 else before[i])
+
+
+class ObjectiveTests(unittest.TestCase):
+    @staticmethod
+    def result(dvr, offered_j, on_time_j=20.0):
+        return dict(dvr=dvr, j_per_offered=offered_j, j_per_on_time=on_time_j)
+
+    def test_deadline_objective_preserves_h6_order(self):
+        low_dvr_high_energy = self.result(0.01, 30.0, 30.0)
+        high_dvr_low_energy = self.result(0.02, 10.0, 10.0)
+        self.assertLess(objective_key(low_dvr_high_energy), objective_key(high_dvr_low_energy))
+        fit = [(0.02, 10.0, high_dvr_low_energy), (0.01, 30.0, low_dvr_high_energy)]
+        self.assertEqual(objective_scores(fit), [0.02, 0.01])
+
+    def test_energy_objective_minimises_j_per_offered_inside_cap(self):
+        lower_dvr = self.result(0.01, 20.0, on_time_j=1.0)
+        lower_energy = self.result(0.04, 10.0, on_time_j=1000.0)
+        self.assertLess(objective_key(lower_energy, "energy-constrained", 0.05),
+                        objective_key(lower_dvr, "energy-constrained", 0.05))
+
+    def test_feasible_candidate_beats_infeasible_low_energy_candidate(self):
+        feasible = self.result(0.05, 30.0)
+        infeasible = self.result(0.051, 1.0)
+        self.assertLess(objective_key(feasible, "energy-constrained", 0.05),
+                        objective_key(infeasible, "energy-constrained", 0.05))
+
+    def test_infeasible_candidates_reduce_constraint_violation_first(self):
+        near = self.result(0.06, 30.0)
+        far = self.result(0.10, 1.0)
+        self.assertLess(objective_key(near, "energy-constrained", 0.05),
+                        objective_key(far, "energy-constrained", 0.05))
+
+    def test_scores_follow_lexicographic_order(self):
+        metrics = [self.result(0.06, 1.0), self.result(0.04, 20.0), self.result(0.03, 10.0)]
+        fit = [(x["dvr"], x["j_per_on_time"], x) for x in metrics]
+        self.assertEqual(objective_scores(fit, "energy-constrained", 0.05), [2.0, 1.0, 0.0])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,12 +3,15 @@ package uav.mec;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.File;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -140,6 +143,19 @@ public final class MecGymBridge {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("--classpath")) {
+            var loader = MecGymBridge.class.getClassLoader();
+            if (!(loader instanceof URLClassLoader urls))
+                throw new IllegalStateException("Run --classpath via Maven exec:java");
+            var paths = new ArrayList<String>();
+            for (var url : urls.getURLs()) paths.add(Path.of(url.toURI()).toString());
+            Files.createDirectories(Path.of("target"));
+            Files.writeString(Path.of("target/drl-classpath.txt"), String.join(File.pathSeparator, paths));
+            Path java = Path.of(System.getProperty("java.home"), "bin", "java.exe");
+            if (!Files.isRegularFile(java)) java = java.resolveSibling("java");
+            Files.writeString(Path.of("target/drl-java.txt"), java.toString());
+            return;
+        }
         if (args.length != 0) throw new IllegalArgumentException("no arguments");
         new MecGymBridge().run();
     }

@@ -1,4 +1,4 @@
-"""v2 Gym bridge: API conformance and exact parity with the Java baselines. Needs scripts/build-drl.ps1."""
+"""v2 Gym bridge: API conformance and exact parity with the Java baselines. Needs scripts/build-mec.ps1."""
 import unittest
 
 from gymnasium.utils.env_checker import check_env

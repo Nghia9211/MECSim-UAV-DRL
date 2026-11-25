@@ -3,7 +3,8 @@
   python scripts/mec_report.py RUN [--reference "DEADLINE_ENERGY+EDF+NONE"]
 Writes RUN/summary.csv (every variant x policy) and RUN/paired.csv (difference to the reference, paired by
 (layout, seed), bootstrap 95% CI over pairs, 2000 resamples, seed 0).
-Episode means for DVR and latency; ratio of sums for energy per on-time task (NA when nothing is on time).
+Episode means for DVR and latency; ratio of sums for energy per offered and per on-time task
+(the latter is NA when nothing is on time).
 UAV lifetime is min(death, horizon); survivors are right-censored and counted.
 """
 import argparse
@@ -37,11 +38,11 @@ def bootstrap(stat, n, rng, reps=2000):
     return (float(np.percentile(values, 2.5)), float(np.percentile(values, 97.5))) if len(values) else (math.nan, math.nan)
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("run", type=Path)
     p.add_argument("--reference", default="DEADLINE_ENERGY+EDF+NONE")
-    a = p.parse_args()
+    a = p.parse_args(argv)
     eps = rows(a.run / "episodes.csv")
     classes = sorted(k[4:] for k in eps[0] if k.startswith("dvr_"))
     by = defaultdict(dict)
@@ -53,12 +54,16 @@ def main():
         keys = sorted(g)
         R = [g[k] for k in keys]
         col = lambda f: np.array([num(r[f]) for r in R])
-        dvr, on, mj, tj = col("dvr"), col("on_time"), col("marginal_j"), col("total_j")
+        dvr, offered, on = col("dvr"), col("offered"), col("on_time")
+        mj, tj = col("marginal_j"), col("total_j")
         row = dict(variant=variant, policy=policy, episodes=len(R), dvr_pct=100 * np.nanmean(dvr))
         lo, hi = bootstrap(lambda i: np.mean(dvr[i]), len(R), rng)
         row.update(dvr_ci_lo=100 * lo, dvr_ci_hi=100 * hi)
         for c in classes:
             row[f"dvr_{c}_pct"] = 100 * np.nanmean(col("dvr_" + c))
+        row["marginal_j_per_offered"] = ratio(mj.sum(), offered.sum())
+        elo, ehi = bootstrap(lambda i: ratio(mj[i].sum(), offered[i].sum()), len(R), rng)
+        row.update(mjo_ci_lo=elo, mjo_ci_hi=ehi)
         row["marginal_j_per_on_time"] = ratio(mj.sum(), on.sum())
         lo, hi = bootstrap(lambda i: ratio(mj[i].sum(), on[i].sum()), len(R), rng)
         row.update(mj_ci_lo=lo, mj_ci_hi=hi, total_j_per_on_time=ratio(tj.sum(), on.sum()),
@@ -75,13 +80,19 @@ def main():
             d = np.array([num(g[k]["dvr"]) - num(ref[k]["dvr"]) for k in common])
             pm, po = np.array([num(g[k]["marginal_j"]) for k in common]), np.array([num(g[k]["on_time"]) for k in common])
             rm, ro = np.array([num(ref[k]["marginal_j"]) for k in common]), np.array([num(ref[k]["on_time"]) for k in common])
+            pn = np.array([num(g[k]["offered"]) for k in common])
+            rn = np.array([num(ref[k]["offered"]) for k in common])
             rel = lambda i: ratio(pm[i].sum(), po[i].sum()) / ratio(rm[i].sum(), ro[i].sum()) - 1
+            rel_offered = lambda i: ratio(pm[i].sum(), pn[i].sum()) / ratio(rm[i].sum(), rn[i].sum()) - 1
             lo, hi = bootstrap(lambda i: d[i].mean(), len(common), rng)
             elo, ehi = bootstrap(rel, len(common), rng)
+            eolo, eohi = bootstrap(rel_offered, len(common), rng)
             paired.append(dict(variant=variant, policy=policy, reference=a.reference, pairs=len(common),
                                delta_dvr_pts=100 * d.mean(), delta_ci_lo=100 * lo, delta_ci_hi=100 * hi,
                                wins=int((d < 0).sum()), losses=int((d > 0).sum()),
-                               energy_rel=rel(np.arange(len(common))), energy_ci_lo=elo, energy_ci_hi=ehi))
+                               energy_rel=rel(np.arange(len(common))), energy_ci_lo=elo, energy_ci_hi=ehi,
+                               energy_offered_rel=rel_offered(np.arange(len(common))),
+                               energy_offered_ci_lo=eolo, energy_offered_ci_hi=eohi))
     for name, data in (("summary.csv", summary), ("paired.csv", paired)):
         with open(a.run / name, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(data[0]), lineterminator="\n")

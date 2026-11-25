@@ -1,0 +1,26 @@
+{
+  "snapshot_date": "2026-11-25",
+  "branch_at_review": "feat/mec-v2",
+  "base_commit_at_review": "1a60bb93a45cd9e14426714766e847445757724d",
+  "original_run_source_hash_captured": false,
+  "source_note": "The original H6 run did not record a source hash. Current source preserves the registered raw-DVR path through a regression test, but is not claimed as a byte-identical run snapshot.",
+  "raw_artifacts_not_committed": {
+    "target/mec/h6-evo-eval21/episodes.csv": "b8d5e61c86c7b52d831b623953170be679326c04dc2b5e25385dcb577a3e59a9",
+    "target/mec/h6-evo-eval21/summary.csv": "003aeae2aa9cbdda1644080591eb5c09e93dd524a9a27cfab0fddb9247312b44",
+    "target/mec/h6-evo-eval21/paired.csv": "2879eeb7d2816af5027131a6cb989020e971c5360f2dbf954a486e1f06b82e72",
+    "target/mec/h6-evo-eval21/verification.json": "2b7fead861638d902757c97a665e57aaad14b4c3ac9815a6ec596b799a558be1",
+    "target/mec/h6-evo-eval21/manifest.json": "3ea9cfc7387ed914294d6675fa7d693cde7123deea02993ad8a26d5d491445c5",
+    "target/evo/h6/selection.json": "aaf034fe976f0ca0196d119715cc49b316299824000e91a46d5071770bfbd3f6"
+  },
+  "reviewed_source_hashes": {
+    "experiments/h6-evo.json": "21a180db8440adeaa0cfacf898371532787d4f123dc79d9a4aefdf005fde9f87",
+    "experiments/v21-main-model.json": "337255097bfb9ab6ed933a9f6588b5c92bfd8ca4c7b9934965ba2c34247b6e74",
+    "drl/mec_evo.py": "50705a3277ec68ed20da3241c98778ae3da38e113d5dd527ca9c250bceeb261e",
+    "drl/mec_rl.py": "524f4f3d9cf005433478e5d04cd34f52d7d1cb69974f097092c1ee4814e8559a",
+    "drl/mec_env.py": "0ce5e8d32263750debde70a226847ab26f32d824b1835646c20fc38b38f47e60",
+    "PureEdgeSim/uav/mec/MecGymBridge.java": "adba69896547c7e267a38d2a219e44a0c72d985e538ce867c15f8ac0e566ecb7",
+    "scripts/build-mec.ps1": "e20e47f1e852545f9d7c4e5bacc586284867587ab9c6edc339db32c6f234f6d3",
+    "scripts/h6_evo.sh": "ba28b90e3b35cd8801a541d18fe6ef8efa1d2e9d19f29ab5233e6ff697c53bf0",
+    "scripts/verify_mec.py": "1c03958572c9ee238c5c8f30c23d6a4e9c2302871d657f8646af827d84ba6f0c"
+  }
+}

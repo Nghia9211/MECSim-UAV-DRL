@@ -4,7 +4,7 @@ Action 0 = LOCAL, 1 = UAV. Scheduler and admission are fixed Java baselines. Obs
 built from the same policy view the Java baselines get (MODEL.md section 6).
 Reward per step = d(on-time tasks) - d(violated tasks) - energy_weight * d(marginal J) / 100, where d() is the
 change since the previous step; the last step also receives what resolves after the final arrival.
-Build once with scripts/build-drl.ps1 (writes target/drl-classpath.txt and target/drl-java.txt).
+Build once with scripts/build-mec.ps1 (writes target/drl-classpath.txt and target/drl-java.txt).
 """
 import json
 import subprocess

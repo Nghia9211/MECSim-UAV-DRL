@@ -203,37 +203,45 @@ def merged_model(extra=None):
 
 
 def evaluate(a):
-    out = Path(a.out).resolve()
+    def policies():
+        for run in a.runs:
+            log = json.loads((Path(run) / "train.json").read_text(encoding="utf-8"))
+            offload_run(log)
+            name = f"RL_PPO_w{log['args']['energy_weight']:g}_s{log['args']['seed']}+EDF+NONE"
+            yield name, policy_chooser(PPO.load(Path(run) / log["best_checkpoint"], device="cpu"))
+    write_evaluation(a.out, a.variant, a.model_patch, a.with_baselines, a.runs, policies())
+
+
+def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choosers):
+    """Run each (name, chooser) on the evaluation partition and write a uav.mec run directory (episodes.csv,
+    manifest, model, one trace per policy). Heuristic rows of the same variant are copied from with_baselines."""
+    out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     (out / "models").mkdir()
-    extra = json.loads(a.model_patch) if a.model_patch else {}
-    (out / "models" / f"{a.variant}.json").write_text(json.dumps(merged_model(extra), indent=2), encoding="utf-8")
+    extra = json.loads(model_patch) if model_patch else {}
+    (out / "models" / f"{variant}.json").write_text(json.dumps(merged_model(extra), indent=2), encoding="utf-8")
     rows, header = [], None
-    if a.with_baselines:  # heuristic rows of the same variant and seeds, for paired comparison and hash checks
-        with open(Path(a.with_baselines) / "episodes.csv", newline="", encoding="utf-8") as f:
+    if with_baselines:  # heuristic rows of the same variant and seeds, for paired comparison and hash checks
+        with open(Path(with_baselines) / "episodes.csv", newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f):
-                if r["variant"] == a.variant:
+                if r["variant"] == variant:
                     header = header or list(r.keys())
                     rows.append(r)
     policies = []
-    for run in a.runs:
-        log = json.loads((Path(run) / "train.json").read_text(encoding="utf-8"))
-        offload_run(log)
-        name = f"RL_PPO_w{log['args']['energy_weight']:g}_s{log['args']['seed']}+EDF+NONE"
+    for name, choose in named_choosers:
         policies.append(name)
-        model = PPO.load(Path(run) / log["best_checkpoint"], device="cpu")
         kw = env_kwargs()
         kw["model"] = deep_merge(kw["model"], extra)  # robustness variants: the trained policy is unchanged
         env = MecEnv(trace=True, **kw)
         try:
             for k, (layout, task) in enumerate(EVAL):
                 t0 = time.perf_counter()
-                info = run_episode(env, policy_chooser(model), layout, task)
+                info = run_episode(env, choose, layout, task)
                 wall = time.perf_counter() - t0
                 if k == 0:
-                    env.save_trace(out / "traces" / a.variant / f"L{layout}" / f"S{task}" / name.replace("+", "__"))
+                    env.save_trace(out / "traces" / variant / f"L{layout}" / f"S{task}" / name.replace("+", "__"))
                 m = info["metrics"]
-                row = dict(variant=a.variant, layout=str(layout), seed=str(task), policy=name, resolved_policy=name,
+                row = dict(variant=variant, layout=str(layout), seed=str(task), policy=name, resolved_policy=name,
                            workload_sha256=info["workload_sha256"], wall_s=str(wall))
                 for key, v in m.items():
                     row[key] = "" if isinstance(v, float) and math.isnan(v) else str(v)
@@ -246,8 +254,8 @@ def evaluate(a):
         w = csv.DictWriter(f, fieldnames=header, lineterminator="\n", extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
-    manifest = dict(name=out.name, status="COMPLETE", model_versions={a.variant: "v2.1"}, policies=policies,
-                    runs=[str(Path(r)) for r in a.runs], baselines_from=a.with_baselines, partition="evaluation-v21")
+    manifest = dict(name=out.name, status="COMPLETE", model_versions={variant: "v2.1"}, policies=policies,
+                    runs=[str(Path(r)) for r in runs], baselines_from=with_baselines, partition="evaluation-v21")
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (out / "config.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
