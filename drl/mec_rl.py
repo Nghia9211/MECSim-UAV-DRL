@@ -212,7 +212,8 @@ def evaluate(a):
     write_evaluation(a.out, a.variant, a.model_patch, a.with_baselines, a.runs, policies())
 
 
-def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choosers):
+def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choosers,
+                     pairs=EVAL, partition="evaluation-v21"):
     """Run each (name, chooser) on the evaluation partition and write a uav.mec run directory (episodes.csv,
     manifest, model, one trace per policy). Heuristic rows of the same variant are copied from with_baselines."""
     out = Path(out).resolve()
@@ -234,7 +235,7 @@ def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choo
         kw["model"] = deep_merge(kw["model"], extra)  # robustness variants: the trained policy is unchanged
         env = MecEnv(trace=True, **kw)
         try:
-            for k, (layout, task) in enumerate(EVAL):
+            for k, (layout, task) in enumerate(pairs):
                 t0 = time.perf_counter()
                 info = run_episode(env, choose, layout, task)
                 wall = time.perf_counter() - t0
@@ -255,7 +256,7 @@ def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choo
         w.writeheader()
         w.writerows(rows)
     manifest = dict(name=out.name, status="COMPLETE", model_versions={variant: "v2.1"}, policies=policies,
-                    runs=[str(Path(r)) for r in runs], baselines_from=with_baselines, partition="evaluation-v21")
+                    runs=[str(Path(r)) for r in runs], baselines_from=with_baselines, partition=partition)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (out / "config.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 

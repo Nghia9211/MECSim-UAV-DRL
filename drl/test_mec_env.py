@@ -1,9 +1,10 @@
-"""v2 Gym bridge: API conformance and exact parity with the Java baselines. Needs scripts/build-mec.ps1."""
+"""v2 Gym bridge: API conformance, published reward, and Java baseline parity. Needs scripts/build-mec.ps1."""
+import math
 import unittest
 
 from gymnasium.utils.env_checker import check_env
 
-from .mec_env import MecEnv, deadline_energy, shortest_finish
+from .mec_env import MecEnv, ale2021_reward, deadline_energy, shortest_finish
 
 SMALL = {"arrival_window_s": 60}
 
@@ -19,6 +20,25 @@ def play(env, seed, chooser):
 
 
 class MecEnvTests(unittest.TestCase):
+    def test_ale2021_reward_uses_selected_route_and_deadline(self):
+        info = dict(uav_alive=True, local_finish=12.0, uav_finish=8.0, deadline=10.0,
+                    local_energy_j=25.0, uav_energy_j=100.0)
+        self.assertAlmostEqual(ale2021_reward(info, 0), -0.5 * math.log2(1.25))
+        self.assertAlmostEqual(ale2021_reward(info, 1), 0.5 - 0.5 * math.log2(2.0))
+
+    def test_ale2021_reward_matches_kernel_forced_local(self):
+        info = dict(uav_alive=False, local_finish=8.0, uav_finish=1.0, deadline=10.0,
+                    local_energy_j=25.0, uav_energy_j=0.0)
+        self.assertEqual(ale2021_reward(info, 1), ale2021_reward(info, 0))
+
+    def test_ale2021_reward_rejects_unregistered_parameters(self):
+        info = dict(uav_alive=True, local_finish=8.0, uav_finish=8.0, deadline=10.0,
+                    local_energy_j=25.0, uav_energy_j=25.0)
+        with self.assertRaises(ValueError):
+            ale2021_reward(info, 0, eta=1.1)
+        with self.assertRaises(ValueError):
+            ale2021_reward(info, 0, energy_scale_j=0)
+
     def test_teachers_match_java_on_v21_main(self):
         env = MecEnv(model_file="experiments/v21-main-model.json", model={"preemptive": True, "arrival_window_s": 60}, layout_seed=51)
         try:

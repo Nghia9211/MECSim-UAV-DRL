@@ -1,0 +1,150 @@
+"""Adapt Ale et al. (2021) E2E-DQN to the v2 LOCAL/UAV decision boundary.
+
+This is an adapted published-method comparator, not a reproduction of the paper's multi-server and CPU-frequency
+controller.  The simulator keeps EDF, CPU frequencies, trajectory, and admission fixed; DQN chooses LOCAL or UAV
+for each arriving task from the same 19 causal features used by all learned v2 policies.
+
+  python -m drl.mec_ale2021 train --out DIR --seed 0 [--steps 1000000]
+  python -m drl.mec_ale2021 evaluate --runs DIR [DIR ...] --out EVAL_DIR --with-baselines H4_DIR
+"""
+import argparse
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from stable_baselines3 import DQN
+
+from .mec_env import MecEnv
+from .mec_rl import VAL_SUBSET, env_kwargs, evaluate_on, policy_chooser, train_env_class, write_evaluation
+
+SOURCE = "https://arxiv.org/abs/2103.07811"
+NET_ARCH = [256, 512, 512, 512, 256]
+
+
+def paper_options():
+    """Parameters stated by the paper; remaining SB3 controls are registered adaptation assumptions."""
+    return dict(learning_rate=5e-4, batch_size=256, gamma=0.9, policy_kwargs=dict(net_arch=list(NET_ARCH)))
+
+
+def objective(metrics, eta, energy_scale_j):
+    """Validation-only aggregate analogue of the registered paper-shaped step reward (higher is better)."""
+    completion = metrics["on_time"] / metrics["offered"] if metrics["offered"] else 0.0
+    return (1 - eta) * completion - eta * math.log2(1 + metrics["j_per_offered"] / energy_scale_j)
+
+
+def train(a):
+    out = Path(a.out).resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    torch.manual_seed(a.seed)
+    np.random.seed(a.seed)
+    torch.set_num_threads(1)
+    env = train_env_class()(reward_mode="ale2021", reward_eta=a.eta,
+                            reward_energy_scale_j=a.energy_scale_j, **env_kwargs())
+    env.reset(seed=a.seed)
+    options = paper_options()
+    model = DQN("MlpPolicy", env, seed=a.seed, device="cpu", verbose=0, **options,
+                buffer_size=a.buffer_size, learning_starts=a.learning_starts,
+                target_update_interval=a.target_update_interval,
+                exploration_initial_eps=1.0, exploration_final_eps=a.final_epsilon,
+                exploration_fraction=a.exploration_fraction, train_freq=4, gradient_steps=1)
+    log = dict(
+        method="ALE2021_E2E_DQN_ADAPTED",
+        source=SOURCE,
+        status="adapted comparator; not an original-paper reproduction",
+        args=vars(a),
+        paper_parameters=dict(network=NET_ARCH, batch_size=256, learning_rate=5e-4, gamma=0.9),
+        adaptation=dict(action="LOCAL/UAV only", observation="shared 19-feature causal view",
+                        fixed_controls="EDF, CPU frequencies, admission, and UAV trajectory",
+                        reward="(1-eta)*F - eta*log2(1+E/energy_scale); C omitted for fixed workload horizon"),
+        assumptions=dict(buffer_size=a.buffer_size, learning_starts=a.learning_starts,
+                         target_update_interval=a.target_update_interval,
+                         exploration_fraction=a.exploration_fraction, final_epsilon=a.final_epsilon),
+        started=time.strftime("%Y-%m-%d %H:%M:%S"), validation=[])
+    best = None
+
+    def checkpoint(step):
+        nonlocal best
+        metrics = evaluate_on(model, VAL_SUBSET)
+        value = objective(metrics, a.eta, a.energy_scale_j)
+        record = dict(step=step, objective=value, **metrics)
+        log["validation"].append(record)
+        path = out / f"ckpt-{step:08d}.zip"
+        model.save(path)
+        if best is None or value > best[0]:
+            best = (value, step, path)
+        (out / "train.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
+        print(f"step {step}: objective {value:.6f}, DVR {100*metrics['dvr']:.3f}%, "
+              f"J/offered {metrics['j_per_offered']:.3f}", flush=True)
+
+    checkpoint(0)
+    done = 0
+    while done < a.steps:
+        chunk = min(a.eval_every, a.steps - done)
+        model.learn(total_timesteps=chunk, reset_num_timesteps=False)
+        done += chunk
+        checkpoint(done)
+    env.close()
+    log["best_step"], log["best_checkpoint"], log["best_validation_objective"] = best[1], best[2].name, best[0]
+    log["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    (out / "train.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
+    print("best checkpoint", best[2].name, flush=True)
+
+
+def evaluate(a):
+    def policies():
+        for run in a.runs:
+            log = json.loads((Path(run) / "train.json").read_text(encoding="utf-8"))
+            if log.get("method") != "ALE2021_E2E_DQN_ADAPTED" or "finished" not in log:
+                raise SystemExit(f"not a finished Ale-2021 adapted run: {run}")
+            name = f"ALE2021_DQN_ADAPTED_eta{log['args']['eta']:g}_s{log['args']['seed']}+EDF+NONE"
+            yield name, policy_chooser(DQN.load(Path(run) / log["best_checkpoint"], device="cpu"))
+    write_evaluation(a.out, a.variant, a.model_patch, a.with_baselines, a.runs, policies())
+
+
+def smoke(a):
+    """Write one traced development episode for end-to-end verifier evidence; never an evaluation result."""
+    run = Path(a.run)
+    log = json.loads((run / "train.json").read_text(encoding="utf-8"))
+    if log.get("method") != "ALE2021_E2E_DQN_ADAPTED" or "finished" not in log:
+        raise SystemExit(f"not a finished Ale-2021 adapted run: {run}")
+    model = DQN.load(run / log["best_checkpoint"], device="cpu")
+    name = f"ALE2021_DQN_ADAPTED_eta{log['args']['eta']:g}_s{log['args']['seed']}+EDF+NONE"
+    write_evaluation(a.out, "smoke", None, None, [a.run], [(name, policy_chooser(model))],
+                     pairs=[(a.layout, a.task)], partition="development-smoke")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    t = sub.add_parser("train")
+    t.add_argument("--out", required=True)
+    t.add_argument("--seed", type=int, default=0)
+    t.add_argument("--steps", type=int, default=1_000_000)
+    t.add_argument("--eval-every", type=int, default=100_000)
+    t.add_argument("--eta", type=float, default=0.5)
+    t.add_argument("--energy-scale-j", type=float, default=100.0)
+    t.add_argument("--buffer-size", type=int, default=100_000)
+    t.add_argument("--learning-starts", type=int, default=1_000)
+    t.add_argument("--target-update-interval", type=int, default=1_000)
+    t.add_argument("--exploration-fraction", type=float, default=0.3)
+    t.add_argument("--final-epsilon", type=float, default=0.05)
+    e = sub.add_parser("evaluate")
+    e.add_argument("--runs", nargs="+", required=True)
+    e.add_argument("--out", required=True)
+    e.add_argument("--variant", default="e0-pre-circle")
+    e.add_argument("--with-baselines")
+    e.add_argument("--model-patch")
+    s = sub.add_parser("smoke")
+    s.add_argument("--run", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--layout", type=int, default=50)
+    s.add_argument("--task", type=int, default=500)
+    a = p.parse_args()
+    {"train": train, "evaluate": evaluate, "smoke": smoke}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()
