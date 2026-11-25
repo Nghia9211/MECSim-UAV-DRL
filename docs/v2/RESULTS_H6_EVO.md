@@ -37,6 +37,12 @@ Các artifact nhỏ được giữ trong Git:
 
 Raw episode, trace và checkpoint nằm trong `target/` và không commit vì kích thước lớn. Lần chạy gốc không ghi source hash; file provenance công bố rõ giới hạn này. Source hiện tại có regression test bảo đảm đường objective H6 vẫn truyền DVR thô vào optimizer. H7 là protocol mới cho objective energy-constrained, không thay nhãn kết quả H6.
 
+Lần chạy H6 lịch sử dùng RNG `shared-v0`: optimizer và lịch scenario dùng chung
+generator, nên cùng seed giữa CMA-ES/GA/DE không bảo đảm cùng chuỗi training pair.
+Giới hạn này không làm thay đổi các paired evaluation rows đã báo cáo, nhưng làm
+yếu phép so sánh hiệu quả huấn luyện giữa optimizer. Các run mới dùng
+[`split-v1`](RNG_PROTOCOL.md); kết quả H6 cũ không được gắn nhãn lại.
+
 ## Kiểm tra từ clean checkout
 
 Trên Windows, tạo Java classpath rồi chạy test bằng:

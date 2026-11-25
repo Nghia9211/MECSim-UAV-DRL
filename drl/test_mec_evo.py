@@ -5,7 +5,7 @@ import numpy as np
 
 from .mec_env import MecEnv, shortest_finish
 from .mec_evo import (ALGOS, LOCAL_FINISH, N, SIZES, UAV_ALIVE, UAV_FINISH, chooser, initial_theta,
-                      objective_key, objective_scores)
+                      objective_key, objective_scores, schedule_hash, split_rngs, training_schedule)
 from .mec_rl import run_episode
 
 
@@ -40,6 +40,27 @@ class WarmStartTests(unittest.TestCase):
 
 
 class OptimiserTests(unittest.TestCase):
+    def test_scenario_schedule_is_independent_of_optimizer_consumption(self):
+        opt_a, scenario_a = split_rngs(7)
+        opt_b, scenario_b = split_rngs(7)
+        opt_a.standard_normal(10)
+        opt_b.standard_normal(10_000)
+        self.assertEqual(scenario_a.integers(0, 2**31), scenario_b.integers(0, 2**31))
+
+    def test_all_algorithms_share_the_same_fixed_schedule_for_a_seed(self):
+        schedules = {name: training_schedule(3, generations=4, episodes=5) for name in ALGOS}
+        self.assertTrue(all(schedule == schedules["cmaes"] for schedule in schedules.values()))
+        self.assertNotEqual(schedules["cmaes"], training_schedule(4, generations=4, episodes=5))
+        for generation in schedules["cmaes"]:
+            for layout, task in generation:
+                self.assertTrue(1000 <= layout < 2000)
+                self.assertTrue(1_000_000 <= task < 2_000_000)
+
+    def test_schedule_hash_is_canonical_and_prefix_sensitive(self):
+        schedule = training_schedule(0, generations=3, episodes=2)
+        self.assertEqual(schedule_hash(schedule), schedule_hash([list(g) for g in schedule]))
+        self.assertNotEqual(schedule_hash(schedule), schedule_hash(schedule[:2]))
+
     def test_each_optimiser_improves_a_noisy_quadratic(self):
         target = np.linspace(-1, 1, 20)
         f = lambda th: float(np.sum((th - target) ** 2))

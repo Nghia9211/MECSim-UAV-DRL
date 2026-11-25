@@ -4,11 +4,12 @@
   "hypothesis": "A LOCAL/UAV policy that explicitly minimises marginal system joules per offered task while satisfying a validation-registered DVR cap can reduce energy relative to the deadline-only H6 policy without violating that cap.",
   "threshold": "Primary feasibility: mean DVR <= 5% on validation and evaluation. Primary improvement: paired 95% bootstrap CI for marginal joules per offered task versus SHORTEST_FINISH is entirely below zero in at least 4 of 5 seeds. Report DVR, marginal J/offered, marginal J/on-time, total J/on-time, latency and censoring; failure of either condition rejects the energy-aware claim.",
   "protocol": {
-    "status": "objective implementation and smoke validation only; full campaign is blocked until the later RNG-fairness and fresh-holdout plan items pass",
+    "status": "objective implementation and smoke validation only; split-v1 RNG fairness is implemented, but full campaign remains blocked until a fresh holdout is locked",
     "problem": "Same v2.1 single-UAV LOCAL/UAV decision as H6; preemptive EDF and no admission control are fixed.",
     "objective": "Deb-style lexicographic constrained ranking. Feasible candidate: mean episode DVR <= 0.05, then minimise pooled marginal J/offered. Infeasible candidate: minimise positive DVR violation first, then J/offered. J/on-time is reported but never optimised because it is vulnerable to survivor bias.",
     "dvr_cap": "0.05 is an experimental baseline-noninferiority threshold rounded from the fixed SHORTEST_FINISH validation DVR (~4.9%); it is not presented as a real disaster-response SLA.",
-    "history": "H6 remains immutable deadline-only evidence. H7 is a new protocol and does not relabel or overwrite H6 results.",
+    "history": "H6 remains immutable deadline-only evidence under the historical shared-v0 RNG. H7 is a new protocol and does not relabel or overwrite H6 results.",
+    "rng": "split-v1: optimizer and scenario streams are independent; each run writes a fixed training-schedule.json and canonical SHA-256. Equal seed/config gives CMA-ES, GA and DE the same scenario schedule by generation.",
     "evaluation_guard": "Do not open evaluation-v21 or a new final holdout during objective smoke tests. Reserve a fresh holdout in the dedicated later plan item."
   },
   "smoke": {

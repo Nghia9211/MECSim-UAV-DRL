@@ -14,7 +14,9 @@ random numbers), drawn afresh every generation. Every run gets the same budget i
 """
 import argparse
 import atexit
+import hashlib
 import json
+import math
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -29,6 +31,32 @@ LOCAL_FINISH, UAV_FINISH, UAV_ALIVE = (FEATURES.index(f) for f in ("local_finish
 HIDDEN = 8
 SIZES = {"linear": N + 1, "mlp8": N * HIDDEN + HIDDEN + HIDDEN + 1}
 OBJECTIVES = ("dvr", "energy-constrained")
+RNG_PROTOCOL = "split-v1"
+OPTIMIZER_STREAM = 0x4F5054  # ASCII OPT
+SCENARIO_STREAM = 0x53434E  # ASCII SCN
+
+
+def split_rngs(seed):
+    """Independent deterministic streams: optimizer consumption can never move the scenario stream."""
+    if seed < 0:
+        raise ValueError("seed must be nonnegative")
+    optimizer = np.random.default_rng(np.random.SeedSequence([seed, OPTIMIZER_STREAM]))
+    scenario = np.random.default_rng(np.random.SeedSequence([seed, SCENARIO_STREAM]))
+    return optimizer, scenario
+
+
+def training_schedule(seed, generations, episodes):
+    """Fixed common-random-number schedule shared by all algorithms for a training seed."""
+    if generations < 0 or episodes <= 0:
+        raise ValueError("generations must be nonnegative and episodes must be positive")
+    _, rng = split_rngs(seed)
+    return [[(int(rng.integers(*TRAIN_LAYOUTS)), int(rng.integers(*TRAIN_TASKS)))
+             for _ in range(episodes)] for _ in range(generations)]
+
+
+def schedule_hash(schedule):
+    canonical = json.dumps(schedule, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return hashlib.sha256(canonical).hexdigest()
 
 
 def objective_key(metrics, objective="dvr", dvr_cap=0.05):
@@ -225,11 +253,19 @@ ALGOS = {"cmaes": CmaEs, "ga": Ga, "de": De}
 def train(a):
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=False)
-    rng = np.random.default_rng(a.seed)
+    rng, _ = split_rngs(a.seed)
     theta0 = initial_theta(a.policy)
     opt = ALGOS[a.algo](theta0, rng, a.popsize, a.sigma0)
     ev = Evaluator(a.workers)
-    log = dict(args=vars(a), started=time.strftime("%Y-%m-%d %H:%M:%S"), params=len(theta0), validation=[], generations=[])
+    max_generations = math.ceil(a.budget / (a.popsize * a.episodes))
+    schedule = training_schedule(a.seed, max_generations, a.episodes)
+    schedule_record = dict(protocol=RNG_PROTOCOL, seed=a.seed, generations=max_generations,
+                           episodes_per_generation=a.episodes, sha256=schedule_hash(schedule), pairs=schedule)
+    (out / "training-schedule.json").write_text(json.dumps(schedule_record, indent=2), encoding="utf-8")
+    log = dict(args=vars(a), started=time.strftime("%Y-%m-%d %H:%M:%S"), params=len(theta0), validation=[],
+               generations=[], rng_protocol=RNG_PROTOCOL,
+               training_schedule=dict(file="training-schedule.json", sha256=schedule_record["sha256"],
+                                      generations=max_generations, episodes_per_generation=a.episodes))
     best = None
 
     def checkpoint(theta, used):
@@ -253,7 +289,7 @@ def train(a):
         checkpoint(theta0, 0)  # the warm start = SHORTEST_FINISH
         used, next_val, gen = 0, a.val_every, 0
         while used < a.budget:
-            pairs = [(int(rng.integers(*TRAIN_LAYOUTS)), int(rng.integers(*TRAIN_TASKS))) for _ in range(a.episodes)]
+            pairs = schedule[gen]
             X = opt.ask()
             fit = ev.fitness(a.policy, X, pairs)
             opt.tell(objective_scores(fit, a.objective, a.dvr_cap))
@@ -269,7 +305,11 @@ def train(a):
                 next_val += a.val_every
     finally:
         ev.close()
+    log["training_schedule"]["consumed_generations"] = gen
+    log["training_schedule"]["consumed_sha256"] = schedule_hash(schedule[:gen])
     log["best_train_episodes"], log["best_checkpoint"] = best[1], best[2].name
+    log["training_schedule"]["consumed_generations"] = gen
+    log["training_schedule"]["consumed_sha256"] = schedule_hash(schedule[:gen])
     log["finished"] = time.strftime("%Y-%m-%d %H:%M:%S")
     (out / "train.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
     print("best checkpoint", best[2].name, flush=True)
