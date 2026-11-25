@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from .mec_env import FEATURES, MecEnv
+from .mec_partitions import load_ready_partition
 from .mec_rl import TRAIN_LAYOUTS, TRAIN_TASKS, VAL, VAL_SUBSET, env_kwargs, run_episode, score, write_evaluation
 
 N = len(FEATURES)
@@ -377,7 +378,10 @@ def evaluate(a):
             log, theta = load_best(run)
             yield run_name(log), chooser(log["args"]["policy"], theta)
             print("evaluated", run_name(log), flush=True)
-    write_evaluation(a.out, a.variant, a.model_patch, a.with_baselines, a.runs, policies())
+    partition = load_ready_partition(a.partition_file)
+    write_evaluation(a.out, a.variant, a.model_patch, a.with_baselines, a.runs, policies(),
+                     pairs=partition["pairs"], partition=partition["name"],
+                     partition_sha256=partition["sha256"], partition_file=partition["path"])
 
 
 def main():
@@ -407,6 +411,8 @@ def main():
     e.add_argument("--variant", default="e0-pre-circle")
     e.add_argument("--with-baselines")
     e.add_argument("--model-patch")
+    e.add_argument("--partition-file", default="experiments/final-holdout-v1.json",
+                   help="READY frozen partition manifest; the default final holdout is currently SEALED")
     a = p.parse_args()
     if a.cmd == "train" and not 0 <= a.dvr_cap <= 1:
         p.error("--dvr-cap must be in [0, 1]")

@@ -23,6 +23,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import SubprocVecEnv
 
 from .mec_env import FEATURES, MecEnv, deadline_energy, shortest_finish
+from .mec_partitions import load_ready_partition
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_FILE = "experiments/v21-main-model.json"
@@ -209,11 +210,14 @@ def evaluate(a):
             offload_run(log)
             name = f"RL_PPO_w{log['args']['energy_weight']:g}_s{log['args']['seed']}+EDF+NONE"
             yield name, policy_chooser(PPO.load(Path(run) / log["best_checkpoint"], device="cpu"))
-    write_evaluation(a.out, a.variant, a.model_patch, a.with_baselines, a.runs, policies())
+    partition = load_ready_partition(a.partition_file)
+    write_evaluation(a.out, a.variant, a.model_patch, a.with_baselines, a.runs, policies(),
+                     pairs=partition["pairs"], partition=partition["name"],
+                     partition_sha256=partition["sha256"], partition_file=partition["path"])
 
 
 def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choosers,
-                     pairs=EVAL, partition="evaluation-v21"):
+                     pairs=EVAL, partition="evaluation-v21", partition_sha256=None, partition_file=None):
     """Run each (name, chooser) on the evaluation partition and write a uav.mec run directory (episodes.csv,
     manifest, model, one trace per policy). Heuristic rows of the same variant are copied from with_baselines."""
     out = Path(out).resolve()
@@ -223,11 +227,18 @@ def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choo
     (out / "models" / f"{variant}.json").write_text(json.dumps(merged_model(extra), indent=2), encoding="utf-8")
     rows, header = [], None
     if with_baselines:  # heuristic rows of the same variant and seeds, for paired comparison and hash checks
+        baseline_manifest = json.loads((Path(with_baselines) / "manifest.json").read_text(encoding="utf-8"))
+        if partition_sha256 is not None and (baseline_manifest.get("partition") != partition or
+                                             baseline_manifest.get("partition_sha256") != partition_sha256):
+            raise ValueError("baseline run uses a different evaluation partition or partition hash")
+        wanted = {(str(layout), str(task)) for layout, task in pairs}
         with open(Path(with_baselines) / "episodes.csv", newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f):
-                if r["variant"] == variant:
+                if r["variant"] == variant and (r["layout"], r["seed"]) in wanted:
                     header = header or list(r.keys())
                     rows.append(r)
+        if not rows:
+            raise ValueError("baseline run has no rows for the requested variant and partition pairs")
     policies = []
     for name, choose in named_choosers:
         policies.append(name)
@@ -256,7 +267,8 @@ def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choo
         w.writeheader()
         w.writerows(rows)
     manifest = dict(name=out.name, status="COMPLETE", model_versions={variant: "v2.1"}, policies=policies,
-                    runs=[str(Path(r)) for r in runs], baselines_from=with_baselines, partition=partition)
+                    runs=[str(Path(r)) for r in runs], baselines_from=with_baselines, partition=partition,
+                    partition_sha256=partition_sha256, partition_file=partition_file)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (out / "config.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
@@ -310,6 +322,8 @@ def main():
     e.add_argument("--variant", default="e0-pre-circle")
     e.add_argument("--with-baselines")
     e.add_argument("--model-patch", help="JSON patch on top of the training model, e.g. estimate error 0.4")
+    e.add_argument("--partition-file", default="experiments/final-holdout-v1.json",
+                   help="READY frozen partition manifest; the default final holdout is currently SEALED")
     sl = sub.add_parser("select")
     sl.add_argument("--runs", nargs="+", required=True)
     sl.add_argument("--out", required=True)

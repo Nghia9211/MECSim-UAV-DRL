@@ -45,7 +45,7 @@
   "partitions": {
     "training": "layouts 1000..1999 and task seeds 1000000..1999999 sampled from training RNG",
     "validation_smoke": "layouts 50..54 x task seeds 500..503",
-    "evaluation": "blocked until issues 5 and 6 create independent RNG streams and a fresh never-opened partition"
+    "evaluation": "final-holdout-v1 is registered and SEALED; do not mark it READY until all five training seeds and checkpoint choices are frozen"
   },
   "commands": {
     "train": "python -m drl.mec_ale2021 train --out target/mec/ale2021-s0 --seed 0 --steps 1000000",

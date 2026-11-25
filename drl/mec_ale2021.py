@@ -18,6 +18,7 @@ import torch
 from stable_baselines3 import DQN
 
 from .mec_env import MecEnv
+from .mec_partitions import load_ready_partition
 from .mec_rl import VAL_SUBSET, env_kwargs, evaluate_on, policy_chooser, train_env_class, write_evaluation
 
 SOURCE = "https://arxiv.org/abs/2103.07811"
@@ -101,7 +102,10 @@ def evaluate(a):
                 raise SystemExit(f"not a finished Ale-2021 adapted run: {run}")
             name = f"ALE2021_DQN_ADAPTED_eta{log['args']['eta']:g}_s{log['args']['seed']}+EDF+NONE"
             yield name, policy_chooser(DQN.load(Path(run) / log["best_checkpoint"], device="cpu"))
-    write_evaluation(a.out, a.variant, a.model_patch, a.with_baselines, a.runs, policies())
+    partition = load_ready_partition(a.partition_file)
+    write_evaluation(a.out, a.variant, a.model_patch, a.with_baselines, a.runs, policies(),
+                     pairs=partition["pairs"], partition=partition["name"],
+                     partition_sha256=partition["sha256"], partition_file=partition["path"])
 
 
 def smoke(a):
@@ -137,6 +141,8 @@ def main():
     e.add_argument("--variant", default="e0-pre-circle")
     e.add_argument("--with-baselines")
     e.add_argument("--model-patch")
+    e.add_argument("--partition-file", default="experiments/final-holdout-v1.json",
+                   help="READY frozen partition manifest; the default final holdout is currently SEALED")
     s = sub.add_parser("smoke")
     s.add_argument("--run", required=True)
     s.add_argument("--out", required=True)
