@@ -33,6 +33,14 @@ try {
     if ((Test-Path $Output) -or (Test-Path "$Output.log")) {
         throw 'Output or log already exists; choose a new -Output. Nothing was deleted.'
     }
+    & $python -c 'import numpy'
+    if ($LASTEXITCODE -ne 0) { throw 'Python environment is missing numpy' }
+    if ($Algorithm -eq 'cmaes') {
+        & $python -c 'import cma'
+        if ($LASTEXITCODE -ne 0) {
+            throw 'CMA-ES requires cma from drl/requirements.txt in the selected Python environment'
+        }
+    }
     & "$PSScriptRoot\build-mec.ps1" -Offline:$Offline
     $parent = Split-Path -Parent $Output
     if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }

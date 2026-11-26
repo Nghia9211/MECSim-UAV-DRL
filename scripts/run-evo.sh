@@ -60,6 +60,14 @@ fi
   exit 1
 }
 
+"$py" -c 'import numpy' >/dev/null || { echo "Python environment is missing numpy" >&2; exit 1; }
+if [[ "$algo" == cmaes ]]; then
+  "$py" -c 'import cma' >/dev/null || {
+    echo "CMA-ES requires cma from drl/requirements.txt in the selected Python environment" >&2
+    exit 1
+  }
+fi
+
 build=(bash scripts/build-mec.sh)
 (( offline )) && build+=(--offline)
 "${build[@]}"

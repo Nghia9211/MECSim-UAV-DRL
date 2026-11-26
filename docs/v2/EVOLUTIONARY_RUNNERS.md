@@ -16,7 +16,9 @@ must use a new output path.
 Linux resolves `.venv-drl/bin/python` first. The Windows fallback exists only
 for Git Bash. PowerShell resolves `.venv-drl\Scripts\python.exe` first. Both
 invoke the corresponding classpath builder and fail if Java artifacts are not
-created.
+created. Before building, they import-check NumPy and, for CMA-ES only, `cma`;
+the error points to `drl/requirements.txt` instead of leaving a partially
+initialized training run.
 
 ## Commands
 

@@ -18,12 +18,14 @@ class LauncherTests(unittest.TestCase):
         self.assertLess(text.index(".venv-drl/bin/python"), text.index(".venv-drl/Scripts/python.exe"))
         self.assertIn("launcher-exit-code.txt", text)
         self.assertIn("set -Eeuo pipefail", text)
+        self.assertIn("CMA-ES requires cma from drl/requirements.txt", text)
 
     def test_powershell_launcher_records_exit_and_fails_on_existing_output(self):
         text = (ROOT / "scripts/run-evo.ps1").read_text(encoding="utf-8")
         self.assertIn("launcher-exit-code.txt", text)
         self.assertIn("Test-Path $Output", text)
         self.assertNotIn("-Force -Path $Output", text)
+        self.assertIn("CMA-ES requires cma from drl/requirements.txt", text)
 
 
 if __name__ == "__main__":
