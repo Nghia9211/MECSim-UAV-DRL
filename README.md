@@ -38,6 +38,16 @@ scripts/mec_report.py      Tổng hợp báo cáo
 docs/v2/                   Đặc tả, hiệu chuẩn và kết quả
 ```
 
+Chạy một H6/H7 evolutionary run an toàn, không xóa hoặc ghi đè output:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-evo.ps1 -Mode h7 `
+  -Output target/smoke/h7-smoke-UNIQUE -Algorithm cmaes -Smoke -Offline
+```
+
+Linux dùng `bash scripts/run-evo.sh h7 --output target/smoke/h7-smoke-UNIQUE
+--algo cmaes --smoke --offline`. Xem [runner contract](docs/v2/EVOLUTIONARY_RUNNERS.md).
+
 ## Kiểm thử
 
 Yêu cầu: JDK 17, Maven và Python 3.11 với dependencies trong
