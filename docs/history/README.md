@@ -1,8 +1,14 @@
 # Lich su nghien cuu UAV
 
 Older plans, results and reference notes are retained here. This directory includes completed experiments and proposals, not a statement that every proposal was executed.
-Current status: [PROJECT_OVERVIEW.md](../../PureEdgeSim/uav/PROJECT_OVERVIEW.md).
+Current status: [UAV v2 README](../../PureEdgeSim/uav/README.md).
 Retired source and restore paths: [legacy/README.md](../../legacy/README.md).
+
+## Link policy
+
+Files below this directory, `docs/upstream/`, and `docs/CLEANUP_20261030.md` are historical snapshots. Some links record paths that existed before the v1 cleanup and therefore do not resolve in the active v2 tree. They are reported explicitly by `python scripts/md_links.py check --scope history`; they are not current setup instructions. Active documentation must pass `python scripts/md_links.py check` with zero broken or repository-escaping links.
+
+The compact, self-contained record of separate Azfar/RescueNet experiments formerly referenced through a sibling checkout is [AZFAR_REPRO_EVIDENCE_20261118.md](AZFAR_REPRO_EVIDENCE_20261118.md). Retired source that belonged to this repository remains addressable through Git tag `v1-final`.
 
 | Document |
 |---|
