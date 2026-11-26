@@ -56,3 +56,24 @@ output per seed and must not mark `final-holdout-v1` READY during training.
 The server/Linux verification must cite its isolated checkout commit, output
 path and exit marker; local Git Bash evidence alone is not labelled a server
 smoke.
+
+## aiotlab92 verification 2026-11-26
+
+Verification used an isolated bundle clone and did not pull or modify the main
+server checkout:
+
+- clone: `/mnt/disk1/nghialt2/MECSim-UAV-DRL/target/launcher-verify-aabe550/checkout`
+- final verified commit: `c0b0473958adeeb05f66266d4f6ba00be67ab8c8`
+- runtime: JDK 17, Maven 3.9.16, Python 3.11.9
+- GA H7 smoke output: `target/server-smoke-h7-c0b0473`
+- exit marker: `0`; `train.json` contains `finished`
+- `train.json` SHA-256:
+  `7234c7496d3c568bc3aa64f42f5b16e241813c2f1d24e8ae8ffbed18501660ec`
+- negative CMA-ES preflight: the server venv lacked `cma`; launcher returned
+  exit `1`, printed the `drl/requirements.txt` instruction, and created neither
+  output nor log.
+
+The main server checkout stayed at its existing commit and retained its sole
+pre-existing modification, `scripts/train-paper-server.sh`. A future CMA-ES
+campaign must install the tracked requirements into the project venv with
+explicit authorization; the launcher does not mutate that environment.
