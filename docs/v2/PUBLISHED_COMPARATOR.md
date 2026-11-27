@@ -35,8 +35,9 @@ tự policy khi mọi episode có cùng số task phát sinh nên được bỏ.
 - Không gọi kết quả này là tái hiện số liệu hoặc SOTA của Ale et al.
 - Không so reward thô giữa hai simulator; chỉ so DVR, J/task phát sinh, latency,
   censoring và lifetime trên cùng episode v2.
-- Chưa chạy campaign. Chỉ được chạy benchmark sau khi tách RNG (vấn đề 5) và tạo
-  evaluation partition mới chưa từng mở (vấn đề 6).
+- Chưa chạy campaign. RNG đã tách và final holdout mới vẫn được niêm phong.
+- Lệnh `validate` chỉ báo cáo năm checkpoint đã chọn trên 150 cặp development
+  validation; nó không đọc hoặc mở final holdout.
 - Full comparison cần 5 training seed độc lập, paired workload hashes và verifier.
 
 Config đăng ký: [`experiments/published-comparator-ale2021.json`](../../experiments/published-comparator-ale2021.json).

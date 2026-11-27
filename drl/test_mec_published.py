@@ -2,7 +2,8 @@
 import math
 import unittest
 
-from .mec_ale2021 import NET_ARCH, objective, paper_options
+from .mec_ale2021 import NET_ARCH, objective, paper_options, validation_pair_hash
+from .mec_rl import VAL
 
 
 class PublishedComparatorTests(unittest.TestCase):
@@ -19,6 +20,13 @@ class PublishedComparatorTests(unittest.TestCase):
         self.assertGreater(objective(base | {"on_time": 90}, 0.5, 100), objective(base, 0.5, 100))
         self.assertLess(objective(base | {"j_per_offered": 30.0}, 0.5, 100), objective(base, 0.5, 100))
         self.assertAlmostEqual(objective(base, 0.5, 100), 0.4 - 0.5 * math.log2(1.2))
+
+    def test_development_validation_partition_is_locked(self):
+        self.assertEqual(len(VAL), 150)
+        self.assertEqual(
+            validation_pair_hash(),
+            "51274fe548a6f0637852c00333010760d0832c18d28f283a7d14d0e27794969a",
+        )
 
 
 if __name__ == "__main__":

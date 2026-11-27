@@ -19,5 +19,49 @@
     "budget": 4,
     "episodes": 1,
     "population": 4
+  },
+  "campaign_v1": {
+    "status": "FROZEN_FOR_DEVELOPMENT_TRAINING",
+    "frozen_on": "2026-11-27 before any full H7 or Ale-2021 campaign run",
+    "scope": "Training and development validation only. final-holdout-v1 remains SEALED and evaluation-v21 remains RETIRED.",
+    "shared_problem": "experiments/v21-main-model.json with preemptive EDF, no admission control, fixed CPU frequencies, exogenous circular UAV trajectory, binary LOCAL/UAV action and the shared 19-feature causal observation",
+    "partitions": {
+      "training": "layouts [1000,2000), task seeds [1000000,2000000); evolutionary schedules use split-v1 and are materialized before optimization",
+      "checkpoint_selection": "layouts 50..54 x task seeds 500..503 = 20 pairs",
+      "full_development_validation": "layouts 50..54 x task seeds 500..529 = 150 pairs; SHA-256 51274fe548a6f0637852c00333010760d0832c18d28f283a7d14d0e27794969a",
+      "final": "experiments/final-holdout-v1.json remains SEALED until all methods and checkpoint rules are frozen after development validation"
+    },
+    "baselines": [
+      "SHORTEST_FINISH+EDF+NONE on all 150 development-validation pairs",
+      "DEADLINE_ENERGY+EDF+NONE on all 150 development-validation pairs",
+      "fresh H6 deadline-only CMA-ES linear, split-v1, seeds 0..4, for objective ablation",
+      "Ale et al. (2021) E2E-DQN ADAPTED, seeds 0..4; not an original-paper reproduction"
+    ],
+    "proposed_method": "H7 energy-constrained linear policy with CMA-ES, GA and DE, each seeds 0..4",
+    "evolutionary_budget_per_run": {
+      "training_episodes": 57600,
+      "episodes_per_candidate_generation": 16,
+      "population": 24,
+      "validation_every_training_episodes": 3840,
+      "sigma0": 0.2,
+      "dvr_cap": 0.05
+    },
+    "ale2021_budget_per_run": {
+      "steps": 1000000,
+      "validation_every_steps": 100000,
+      "seeds": [0, 1, 2, 3, 4],
+      "hyperparameters": "exactly experiments/published-comparator-ale2021.json"
+    },
+    "runs": {
+      "h6_objective_ablation": "cmaes/linear x seeds 0..4 = 5 runs",
+      "h7_main_and_optimizer_robustness": "cmaes/linear, ga/linear, de/linear x seeds 0..4 = 15 runs",
+      "published_comparator": "Ale-2021 adapted DQN x seeds 0..4 = 5 runs",
+      "total": 25
+    },
+    "selection_rule": "Checkpoint selection occurs only on the 20-pair subset. Full 150-pair development validation selects one frozen H7 optimizer group for final evaluation. Report every method and seed; do not tune after viewing final holdout.",
+    "claim_threshold": "H7 must have mean development-validation DVR <= 5%. Energy contribution requires the paired 95% bootstrap CI of marginal J/offered versus SHORTEST_FINISH entirely below zero in at least 4/5 seeds. H6 comparison isolates objective choice; Ale-DQN is a published adapted comparator.",
+    "metrics": "DVR, marginal J/offered, marginal and total J/on-time, completed latency mean/P95, on-time count, total/UAV energy, horizon-censored UAV lifetime, feasibility and wall runtime with host provenance",
+    "runtime_policy": "Runtime is descriptive unless methods run on the same hardware under comparable load. GPU is not part of the scientific model; current Ale implementation intentionally trains on CPU.",
+    "forbidden_changes_after_freeze": "model, workload, action/observation, scheduler, admission, energy equations, partitions, budgets, optimizer hyperparameters, Ale adaptation, DVR cap and checkpoint rules"
   }
 }

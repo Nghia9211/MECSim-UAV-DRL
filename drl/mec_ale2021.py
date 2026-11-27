@@ -8,6 +8,7 @@ for each arriving task from the same 19 causal features used by all learned v2 p
   python -m drl.mec_ale2021 evaluate --runs DIR [DIR ...] --out EVAL_DIR --with-baselines H4_DIR
 """
 import argparse
+import hashlib
 import json
 import math
 import time
@@ -17,9 +18,9 @@ import numpy as np
 import torch
 from stable_baselines3 import DQN
 
-from .mec_env import MecEnv
+from .mec_env import MecEnv, deadline_energy, shortest_finish
 from .mec_partitions import load_ready_partition
-from .mec_rl import VAL_SUBSET, env_kwargs, evaluate_on, policy_chooser, train_env_class, write_evaluation
+from .mec_rl import VAL, VAL_SUBSET, env_kwargs, evaluate_on, policy_chooser, train_env_class, write_evaluation
 
 SOURCE = "https://arxiv.org/abs/2103.07811"
 NET_ARCH = [256, 512, 512, 512, 256]
@@ -108,6 +109,42 @@ def evaluate(a):
                      partition_sha256=partition["sha256"], partition_file=partition["path"])
 
 
+def validation_pair_hash(pairs=VAL):
+    canonical = json.dumps(list(pairs), separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def validate(a):
+    """Report frozen checkpoints on development validation only; never open final holdout."""
+    out = Path(a.out).resolve()
+    if out.exists():
+        raise SystemExit(f"validation output already exists: {out}")
+    runs = []
+    for run_name in a.runs:
+        run = Path(run_name)
+        log = json.loads((run / "train.json").read_text(encoding="utf-8"))
+        if log.get("method") != "ALE2021_E2E_DQN_ADAPTED" or "finished" not in log:
+            raise SystemExit(f"not a finished Ale-2021 adapted run: {run}")
+        model = DQN.load(run / log["best_checkpoint"], device="cpu")
+        runs.append(dict(run=str(run), seed=log["args"]["seed"],
+                         checkpoint=log["best_checkpoint"], **evaluate_on(model, VAL)))
+    report = dict(
+        method="ALE2021_E2E_DQN_ADAPTED",
+        purpose="development validation; checkpoints were already selected on VAL_SUBSET",
+        partition="development-validation-v1",
+        pairs=len(VAL),
+        pair_sha256=validation_pair_hash(),
+        baselines={
+            "SHORTEST_FINISH+EDF+NONE": evaluate_on(lambda _o, info, _e: shortest_finish(info), VAL),
+            "DEADLINE_ENERGY+EDF+NONE": evaluate_on(lambda _o, info, _e: deadline_energy(info), VAL),
+        },
+        runs=runs,
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report, indent=2), flush=True)
+
+
 def smoke(a):
     """Write one traced development episode for end-to-end verifier evidence; never an evaluation result."""
     run = Path(a.run)
@@ -143,13 +180,16 @@ def main():
     e.add_argument("--model-patch")
     e.add_argument("--partition-file", default="experiments/final-holdout-v1.json",
                    help="READY frozen partition manifest; the default final holdout is currently SEALED")
+    v = sub.add_parser("validate")
+    v.add_argument("--runs", nargs="+", required=True)
+    v.add_argument("--out", required=True)
     s = sub.add_parser("smoke")
     s.add_argument("--run", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--layout", type=int, default=50)
     s.add_argument("--task", type=int, default=500)
     a = p.parse_args()
-    {"train": train, "evaluate": evaluate, "smoke": smoke}[a.cmd](a)
+    {"train": train, "validate": validate, "evaluate": evaluate, "smoke": smoke}[a.cmd](a)
 
 
 if __name__ == "__main__":

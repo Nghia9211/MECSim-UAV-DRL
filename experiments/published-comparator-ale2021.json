@@ -49,6 +49,7 @@
   },
   "commands": {
     "train": "python -m drl.mec_ale2021 train --out target/mec/ale2021-s0 --seed 0 --steps 1000000",
+    "validate": "python -m drl.mec_ale2021 validate --runs target/mec/ale2021-s0 [...] --out target/mec/ale2021-development-validation.json",
     "evaluate": "python -m drl.mec_ale2021 evaluate --runs target/mec/ale2021-s0 --out target/mec/ale2021-eval --with-baselines BASELINE_RUN"
   }
 }
