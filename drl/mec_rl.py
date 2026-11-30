@@ -217,7 +217,8 @@ def evaluate(a):
 
 
 def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choosers,
-                     pairs=EVAL, partition="evaluation-v21", partition_sha256=None, partition_file=None):
+                     pairs=EVAL, partition="evaluation-v21", partition_sha256=None, partition_file=None,
+                     flight_control=False, trace_all=False):
     """Run each (name, chooser) on the evaluation partition and write a uav.mec run directory (episodes.csv,
     manifest, model, one trace per policy). Heuristic rows of the same variant are copied from with_baselines."""
     out = Path(out).resolve()
@@ -244,17 +245,19 @@ def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choo
         policies.append(name)
         kw = env_kwargs()
         kw["model"] = deep_merge(kw["model"], extra)  # robustness variants: the trained policy is unchanged
-        env = MecEnv(trace=True, **kw)
+        env = MecEnv(trace=True, flight_control=flight_control, **kw)
         try:
             for k, (layout, task) in enumerate(pairs):
                 t0 = time.perf_counter()
                 info = run_episode(env, choose, layout, task)
                 wall = time.perf_counter() - t0
-                if k == 0:
+                if k == 0 or trace_all:
                     env.save_trace(out / "traces" / variant / f"L{layout}" / f"S{task}" / name.replace("+", "__"))
                 m = info["metrics"]
                 row = dict(variant=variant, layout=str(layout), seed=str(task), policy=name, resolved_policy=name,
                            workload_sha256=info["workload_sha256"], wall_s=str(wall))
+                if "cluster_switch_s" in info:
+                    row["cluster_switch_s"] = info["cluster_switch_s"]
                 for key, v in m.items():
                     row[key] = "" if isinstance(v, float) and math.isnan(v) else str(v)
                 header = header or list(row.keys())
@@ -266,7 +269,8 @@ def write_evaluation(out, variant, model_patch, with_baselines, runs, named_choo
         w = csv.DictWriter(f, fieldnames=header, lineterminator="\n", extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
-    manifest = dict(name=out.name, status="COMPLETE", model_versions={variant: "v2.1"}, policies=policies,
+    version = "v2.3" if extra.get("cluster_demand") else ("v2.2" if flight_control else "v2.1")
+    manifest = dict(name=out.name, status="COMPLETE", model_versions={variant: version}, policies=policies,
                     runs=[str(Path(r)) for r in runs], baselines_from=with_baselines, partition=partition,
                     partition_sha256=partition_sha256, partition_file=partition_file)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")

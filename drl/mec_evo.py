@@ -1,6 +1,6 @@
 """Evolutionary policy search for per-task offloading on v2.1-main. No RL.
 
-  python -m drl.mec_evo train    --out DIR --algo cmaes|ga|de --policy linear|mlp8 --seed S [--workers W]
+  python -m drl.mec_evo train    --out DIR --algo cmaes|ga|de --policy linear|linear-reduced|mlp8 --seed S [--workers W]
   python -m drl.mec_evo select   --runs DIR [DIR ...] --out FILE.json
   python -m drl.mec_evo evaluate --runs DIR [DIR ...] --out RUN_DIR [--variant e0-pre-circle] [--with-baselines H4_RUN]
 
@@ -23,15 +23,22 @@ from pathlib import Path
 
 import numpy as np
 
-from .mec_env import FEATURES, MecEnv
+from .mec_env import FEATURES, FLIGHT_FEATURES, MecEnv
 from .mec_partitions import load_ready_partition
 from .mec_rl import TRAIN_LAYOUTS, TRAIN_TASKS, VAL, VAL_SUBSET, env_kwargs, run_episode, score, write_evaluation
 
 N = len(FEATURES)
 LOCAL_FINISH, UAV_FINISH, UAV_ALIVE = (FEATURES.index(f) for f in ("local_finish", "uav_finish", "uav_alive"))
+PRIORITY, CLASS0, CLASS1, CLASS2 = (FEATURES.index(f) for f in ("priority", "class0", "class1", "class2"))
+REDUCED_FEATURES = tuple(f for f in FEATURES if f not in ("priority", "class2", "uav_alive"))
+REDUCED_INDICES = [FEATURES.index(f) for f in REDUCED_FEATURES]
 HIDDEN = 8
-SIZES = {"linear": N + 1, "mlp8": N * HIDDEN + HIDDEN + HIDDEN + 1}
-OBJECTIVES = ("dvr", "energy-constrained")
+SIZES = {"linear": N + 1, "linear-reduced": len(REDUCED_FEATURES) + 1, "mlp8": N * HIDDEN + HIDDEN + HIDDEN + 1}
+FLIGHT_PARAMS = 2 * (len(FLIGHT_FEATURES) + 1)
+FLIGHT_POLICIES = ("steered-offload", "flight-linear", "joint-linear")
+POLICY_SIZES = SIZES | {"steered-offload": N + 1, "flight-linear": FLIGHT_PARAMS,
+                       "joint-linear": N + 1 + FLIGHT_PARAMS}
+OBJECTIVES = ("dvr", "energy-constrained", "total-energy-constrained")
 RNG_PROTOCOL = "split-v1"
 OPTIMIZER_STREAM = 0x4F5054  # ASCII OPT
 SCENARIO_STREAM = 0x53434E  # ASCII SCN
@@ -64,10 +71,11 @@ def objective_key(metrics, objective="dvr", dvr_cap=0.05):
     """Lexicographic minimisation key; energy uses all offered tasks to avoid survivor bias."""
     if objective == "dvr":
         return round(metrics["dvr"], 12), metrics["j_per_on_time"]
-    if objective != "energy-constrained":
+    if objective not in OBJECTIVES:
         raise ValueError(f"unknown objective: {objective}")
     violation = max(0.0, metrics["dvr"] - dvr_cap)
-    return int(violation > 1e-12), round(violation, 12), metrics["j_per_offered"], metrics["dvr"]
+    energy_metric = "total_j_per_offered" if objective == "total-energy-constrained" else "j_per_offered"
+    return int(violation > 1e-12), round(violation, 12), metrics[energy_metric], metrics["dvr"]
 
 
 def objective_scores(fitness, objective="dvr", dvr_cap=0.05):
@@ -83,12 +91,27 @@ def objective_scores(fitness, objective="dvr", dvr_cap=0.05):
 
 
 # ---------- policies ----------
+def reduce_linear_weights(full):
+    """Fold the v2.1 three-class priority encoding and live-UAV guard into a linear policy."""
+    full = np.asarray(full, dtype=np.float64)
+    if full.shape != (N + 1,):
+        raise ValueError(f"expected {N + 1} full linear parameters")
+    reduced = full[REDUCED_INDICES + [N]].copy()
+    # MAP (class2, priority 1/3) is the reference; alive is always 1 when the score is used.
+    reduced[REDUCED_INDICES.index(CLASS0)] += 2 * full[PRIORITY] / 3 - full[CLASS2]
+    reduced[REDUCED_INDICES.index(CLASS1)] += full[PRIORITY] / 3 - full[CLASS2]
+    reduced[-1] += full[CLASS2] + full[PRIORITY] / 3 + full[UAV_ALIVE]
+    return reduced
+
+
 def initial_theta(policy):
     """Parameters that reproduce SHORTEST_FINISH: UAV iff local_finish > uav_finish."""
-    th = np.zeros(SIZES[policy])
-    if policy == "linear":
+    if policy == "linear-reduced":
+        return reduce_linear_weights(initial_theta("linear"))
+    th = np.zeros(POLICY_SIZES[policy])
+    if policy in ("linear", "steered-offload", "joint-linear"):
         th[LOCAL_FINISH], th[UAV_FINISH] = 1.0, -1.0
-    else:  # hidden unit 0 = tanh(0.5 (local_finish - uav_finish)), output weight 1: same sign, so same decisions
+    elif policy == "mlp8":  # hidden unit 0 reproduces the sign of local_finish - uav_finish
         W1 = th[:N * HIDDEN].reshape(HIDDEN, N)
         W1[0, LOCAL_FINISH], W1[0, UAV_FINISH] = 0.5, -0.5
         th[N * HIDDEN + HIDDEN] = 1.0  # first output weight w2[0]
@@ -100,6 +123,9 @@ def score_fn(policy, theta):
     if policy == "linear":
         w, b = theta[:N], theta[N]
         return lambda x: float(x @ w + b)
+    if policy == "linear-reduced":
+        w, b = theta[:-1], theta[-1]
+        return lambda x: float(x[REDUCED_INDICES] @ w + b)
     W1 = theta[:N * HIDDEN].reshape(HIDDEN, N)
     b1 = theta[N * HIDDEN:N * HIDDEN + HIDDEN]
     w2 = theta[N * HIDDEN + HIDDEN:N * HIDDEN + 2 * HIDDEN]
@@ -108,6 +134,20 @@ def score_fn(policy, theta):
 
 
 def chooser(policy, theta):
+    if policy in FLIGHT_POLICIES:
+        offload_weights = initial_theta("linear") if policy == "flight-linear" else theta[:N + 1]
+        offload = chooser("linear", offload_weights)
+        if policy == "steered-offload":
+            return lambda obs, info, env: 0 if info["decision_kind"] == "flight" else offload(obs, info, env)
+        flight_weights = np.asarray(theta[-FLIGHT_PARAMS:]).reshape(2, len(FLIGHT_FEATURES) + 1)
+
+        def choose_joint(obs, info, env):
+            if info["decision_kind"] == "offload":
+                return offload(obs, info, env)
+            scores = flight_weights[:, :-1] @ obs[:len(FLIGHT_FEATURES)] + flight_weights[:, -1]
+            return int(np.argmax([0.0, *scores]))
+
+        return choose_joint
     s = score_fn(policy, theta)
 
     def choose(obs, info, env):
@@ -121,9 +161,12 @@ def chooser(policy, theta):
 _ENV = None
 
 
-def _init_worker():
+def _init_worker(model_patch):
     global _ENV
-    _ENV = MecEnv(**env_kwargs())
+    kwargs = env_kwargs()
+    if model_patch is not None:
+        kwargs["model"] = kwargs["model"] | model_patch
+    _ENV = MecEnv(**kwargs, flight_control=model_patch is not None)
     atexit.register(_ENV.close)
 
 
@@ -133,8 +176,9 @@ def _episode(job):
 
 
 class Evaluator:
-    def __init__(self, workers):
-        self.pool = ProcessPoolExecutor(max_workers=workers, initializer=_init_worker)
+    def __init__(self, workers, model_patch=None):
+        self.flight_control = model_patch is not None
+        self.pool = ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=(model_patch,))
 
     def fitness(self, policy, thetas, pairs):
         """Per candidate: (mean episode DVR, pooled marginal J per on-time task) on the given episodes."""
@@ -142,7 +186,10 @@ class Evaluator:
         metrics = list(self.pool.map(_episode, jobs, chunksize=4))
         out, k = [], len(pairs)
         for i in range(len(thetas)):
-            sc = score([dict(metrics=m) for m in metrics[i * k:(i + 1) * k]])
+            candidate_metrics = metrics[i * k:(i + 1) * k]
+            sc = score([dict(metrics=m) for m in candidate_metrics])
+            if self.flight_control:
+                sc["total_j_per_offered"] = sum(m["total_j"] for m in candidate_metrics) / sc["offered"]
             out.append((sc["dvr"], sc["j_per_on_time"], sc))
         return out
 
@@ -252,12 +299,23 @@ ALGOS = {"cmaes": CmaEs, "ga": Ga, "de": De}
 
 # ---------- train / select / evaluate ----------
 def train(a):
+    model_patch, validation = None, VAL_SUBSET
+    if a.policy in FLIGHT_POLICIES:
+        config = json.loads(Path(a.flight_config).read_text(encoding="utf-8"))
+        model_patch = config["model"]
+        validation = [tuple(pair) for pair in config["checkpoint_pairs"]]
+        if not validation or model_patch["trajectory"]["type"] != "STEERED":
+            raise ValueError("flight config requires a STEERED model and checkpoint pairs")
+        if a.budget > config["max_training_episodes_per_run"]:
+            raise ValueError("training budget exceeds the registered flight pilot limit")
+        if min(a.budget, a.popsize, a.episodes) <= 0 or a.budget % (a.popsize * a.episodes):
+            raise ValueError("flight pilot needs a positive budget divisible by population times episodes")
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     rng, _ = split_rngs(a.seed)
     theta0 = initial_theta(a.policy)
     opt = ALGOS[a.algo](theta0, rng, a.popsize, a.sigma0)
-    ev = Evaluator(a.workers)
+    ev = Evaluator(a.workers, model_patch)
     max_generations = math.ceil(a.budget / (a.popsize * a.episodes))
     schedule = training_schedule(a.seed, max_generations, a.episodes)
     schedule_record = dict(protocol=RNG_PROTOCOL, seed=a.seed, generations=max_generations,
@@ -271,22 +329,26 @@ def train(a):
 
     def checkpoint(theta, used):
         nonlocal best
-        dvr, j, s = ev.fitness(a.policy, [theta], VAL_SUBSET)[0]
+        dvr, j, s = ev.fitness(a.policy, [theta], validation)[0]
         s["train_episodes"] = used
         log["validation"].append(s)
+        if model_patch is not None and used == 0:
+            log["teacher_validation"] = s.copy()
         path = out / f"ckpt-{used:08d}.npy"
         np.save(path, theta)
         key = objective_key(s, a.objective, a.dvr_cap)
         if best is None or key < best[0]:
             best = (key, used, path)
         (out / "train.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
-        rule = f"cap {100*a.dvr_cap:.2f}%" if a.objective == "energy-constrained" else "deadline-only"
+        rule = f"cap {100*a.dvr_cap:.2f}%" if a.objective != "dvr" else "deadline-only"
+        total = f" total J/offered {s['total_j_per_offered']:.2f}" if model_patch is not None else ""
         print(f"episodes {used}: val DVR {100*dvr:.2f}% J/offered {s['j_per_offered']:.2f} "
-              f"J/on {j:.2f} ({rule}; teacher {100*log['teacher_validation']['dvr']:.2f}%)",
+              f"J/on {j:.2f}{total} ({rule}; teacher {100*log['teacher_validation']['dvr']:.2f}%)",
               flush=True)
 
     try:
-        log["teacher_validation"] = ev_teacher(ev)
+        if model_patch is None:
+            log["teacher_validation"] = ev_teacher(ev)
         checkpoint(theta0, 0)  # the warm start = SHORTEST_FINISH
         used, next_val, gen = 0, a.val_every, 0
         while used < a.budget:
@@ -297,7 +359,8 @@ def train(a):
             used += len(X) * len(pairs)
             gen += 1
             d = [f[0] for f in fit]
-            energy = [f[2]["j_per_offered"] for f in fit]
+            metric = "total_j_per_offered" if a.objective == "total-energy-constrained" else "j_per_offered"
+            energy = [f[2][metric] for f in fit]
             log["generations"].append(dict(gen=gen, train_episodes=used, best_dvr=float(min(d)), mean_dvr=float(np.mean(d)),
                                            best_j_per_offered=float(min(energy)), mean_j_per_offered=float(np.mean(energy)),
                                            **opt.state()))
@@ -344,6 +407,8 @@ def select(a):
             log = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
             if "finished" not in log:
                 skipped.append(str(run)); continue
+            if log["args"]["policy"] in FLIGHT_POLICIES:
+                raise ValueError("steered runs require their dedicated development pilot pairs")
             if "validation_full" not in log:
                 theta = np.load(Path(run) / log["best_checkpoint"])
                 log["validation_full"] = ev.fitness(log["args"]["policy"], [theta], VAL)[0][2]
@@ -376,6 +441,8 @@ def evaluate(a):
     def policies():
         for run in a.runs:
             log, theta = load_best(run)
+            if log["args"]["policy"] in FLIGHT_POLICIES:
+                raise ValueError("steered runs require their dedicated development pilot pairs")
             yield run_name(log), chooser(log["args"]["policy"], theta)
             print("evaluated", run_name(log), flush=True)
     partition = load_ready_partition(a.partition_file)
@@ -390,7 +457,7 @@ def main():
     t = sub.add_parser("train")
     t.add_argument("--out", required=True)
     t.add_argument("--algo", choices=ALGOS, required=True)
-    t.add_argument("--policy", choices=SIZES, default="linear")
+    t.add_argument("--policy", choices=POLICY_SIZES, default="linear")
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--budget", type=int, default=57_600, help="training episodes per run")
     t.add_argument("--episodes", type=int, default=16, help="training episodes per candidate per generation")
@@ -401,6 +468,7 @@ def main():
                    help="energy-constrained service cap; experimental non-inferiority threshold, not a real SLA")
     t.add_argument("--val-every", type=int, default=3_840, help="training episodes between validation checkpoints")
     t.add_argument("--workers", type=int, default=6)
+    t.add_argument("--flight-config", help="registered STEERED pilot configuration")
     s = sub.add_parser("select")
     s.add_argument("--runs", nargs="+", required=True)
     s.add_argument("--out", required=True)
@@ -416,6 +484,9 @@ def main():
     a = p.parse_args()
     if a.cmd == "train" and not 0 <= a.dvr_cap <= 1:
         p.error("--dvr-cap must be in [0, 1]")
+    if a.cmd == "train" and (a.policy in FLIGHT_POLICIES or a.flight_config or a.objective == "total-energy-constrained"):
+        if a.policy not in FLIGHT_POLICIES or not a.flight_config or a.algo != "cmaes" or a.objective != "total-energy-constrained":
+            p.error("steered pilot requires a flight policy, --flight-config, CMA-ES and total-energy-constrained")
     {"train": train, "select": select, "evaluate": evaluate}[a.cmd](a)
 
 

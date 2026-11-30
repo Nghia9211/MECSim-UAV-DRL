@@ -50,6 +50,20 @@ public record Scenario(MecModel model, long layoutSeed, long taskSeed, List<Devi
             out.add(new Device(i, x, y, t, b));
         }
         if (m.hotspots() != null) out = hotspots(m, seed, out);
+        if (m.clusterDemand() != null) {
+            var orientation = Seeds.random(seed, "layout/cluster-axis");
+            boolean vertical = orientation.nextBoolean();
+            var clustered = new ArrayList<Device>();
+            for (var d : out) {
+                double side = d.id() < m.devices() / 2 ? 0.2 : 0.8;
+                double a = m.areaM();
+                double along = a * side + 0.14 * (d.x() - a / 2);
+                double across = a / 2 + 0.14 * (d.y() - a / 2);
+                clustered.add(new Device(d.id(), vertical ? across : along, vertical ? along : across,
+                        d.type(), d.batteryJ()));
+            }
+            out = clustered;
+        }
         return out;
     }
 
@@ -81,6 +95,10 @@ public record Scenario(MecModel model, long layoutSeed, long taskSeed, List<Devi
                 result = Seeds.random(seed, "task/result-bytes"), deadline = Seeds.random(seed, "task/deadline");
         double rate = m.totalArrivalRate(layout), total = m.classes().stream().mapToDouble(MecModel.TaskClass::weight).sum();
         var bursts = m.bursts();
+        var demand = m.clusterDemand();
+        var cluster = demand == null ? null : Seeds.random(seed, "task/cluster");
+        boolean firstCluster = cluster == null || cluster.nextBoolean();
+        double clusterSwitch = clusterSwitchS(m, seed);
         Random burst = bursts == null ? null : Seeds.random(seed, "task/burst");
         boolean high = bursts != null && burst.nextDouble() < bursts.highProbability();
         double switchAt = bursts == null ? Double.POSITIVE_INFINITY : dwell(burst, bursts, high);
@@ -97,7 +115,16 @@ public record Scenario(MecModel model, long layoutSeed, long taskSeed, List<Devi
             t += gap;
             if (t >= m.arrivalWindowS()) break;
             if (out.size() >= 2_000_000) throw new IllegalArgumentException("too many tasks");
-            int d = m.hotspots() == null ? device.nextInt(m.devices()) : weighted(layout, device.nextDouble());
+            int d;
+            if (demand != null) {
+                boolean activeFirst = (t < clusterSwitch) == firstCluster;
+                double share = demand.mode().equals("UNIFORM") ? 0.5 : demand.taskShare();
+                boolean fromFirst = (cluster.nextDouble() < share) == activeFirst;
+                int half = m.devices() / 2;
+                d = device.nextInt(half) + (fromFirst ? 0 : half);
+            } else {
+                d = m.hotspots() == null ? device.nextInt(m.devices()) : weighted(layout, device.nextDouble());
+            }
             int k = indexOf(m.classes(), MecModel.TaskClass::weight, total, cls.nextDouble());
             var c = m.classes().get(k);
             double actual = Math.max(1e-9, c.cycles().sample(cycles));
@@ -108,6 +135,12 @@ public record Scenario(MecModel model, long layoutSeed, long taskSeed, List<Devi
         }
         out.sort(Comparator.comparingDouble(Task::arrival).thenComparingLong(Task::id));
         return out;
+    }
+
+    static double clusterSwitchS(MecModel m, long seed) {
+        if (m.clusterDemand() == null || !m.clusterDemand().mode().equals("SWITCHING"))
+            return Double.POSITIVE_INFINITY;
+        return m.arrivalWindowS() * (0.4 + 0.2 * Seeds.random(seed, "task/cluster-switch").nextDouble());
     }
 
     private static double dwell(Random r, MecModel.Bursts b, boolean high) {

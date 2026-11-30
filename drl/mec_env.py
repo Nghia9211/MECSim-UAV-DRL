@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FEATURES = ("est_cycles", "input_bytes", "slack", "priority", "class0", "class1", "class2", "local_backlog_s",
             "local_speed", "local_tasks", "uav_alive", "uav_backlog_s", "uav_tasks", "uplinks", "distance",
             "local_finish", "uav_finish", "local_energy", "uav_energy")
+FLIGHT_FEATURES = ("x", "y", "heading_cos", "heading_sin", "battery", "uav_queue", "active_tasks",
+                   "demand_x", "demand_y", "speed")
 
 
 class MecEnv(gym.Env):
@@ -25,18 +27,21 @@ class MecEnv(gym.Env):
 
     def __init__(self, model_file="experiments/base-model.json", model=None, scheduler="EDF", admission="NONE",
                  layout_seed=0, energy_weight=0.0, trace=False, reward_mode="legacy", reward_eta=0.5,
-                 reward_energy_scale_j=100.0):
+                 reward_energy_scale_j=100.0, flight_control=False):
         self.model_file, self.model, self.scheduler, self.admission = model_file, model or {}, scheduler, admission
         self.layout_seed, self.energy_weight, self.trace = layout_seed, energy_weight, trace
         if reward_mode not in ("legacy", "ale2021"):
             raise ValueError("reward_mode must be legacy or ale2021")
+        if flight_control and reward_mode == "ale2021":
+            raise ValueError("the Ale-2021 reward is defined for offloading only")
         if not 0 <= reward_eta <= 1:
             raise ValueError("reward_eta must be in [0,1]")
         if reward_energy_scale_j <= 0:
             raise ValueError("reward_energy_scale_j must be positive")
         self.reward_mode, self.reward_eta = reward_mode, reward_eta
         self.reward_energy_scale_j = reward_energy_scale_j
-        self.action_space = gym.spaces.Discrete(2)
+        self.flight_control = flight_control
+        self.action_space = gym.spaces.Discrete(3 if flight_control else 2)
         self.observation_space = gym.spaces.Box(0.0, 1.0, shape=(len(FEATURES),), dtype=np.float32)
         self._proc = None
         self._last = None
@@ -65,8 +70,11 @@ class MecEnv(gym.Env):
         return message
 
     def _reset_command(self, task_seed, **extra):
-        return dict(cmd="reset", model_file=self.model_file, model=self.model, layout_seed=self.layout_seed,
-                    task_seed=task_seed, scheduler=self.scheduler, admission=self.admission, trace=self.trace, **extra)
+        command = dict(cmd="reset", model_file=self.model_file, model=self.model, layout_seed=self.layout_seed,
+                       task_seed=task_seed, scheduler=self.scheduler, admission=self.admission, trace=self.trace)
+        if self.flight_control:
+            command["flight_control"] = True
+        return command | extra
 
     def save_trace(self, path):
         """Full trace of the last finished episode (needs trace=True), in uav.mec run format."""
@@ -89,8 +97,9 @@ class MecEnv(gym.Env):
         return np.asarray(message["observation"], dtype=np.float32), dict(message["info"], task_seed=task_seed)
 
     def step(self, action):
-        if not self.action_space.contains(int(action)):
-            raise ValueError("action must be 0 (LOCAL) or 1 (UAV)")
+        is_flight = self._last.get("decision_kind") == "flight"
+        if not self.action_space.contains(action) or (not is_flight and action == 2):
+            raise ValueError("flight: 0 (straight), 1 (left), 2 (right); offload: 0 (LOCAL), 1 (UAV)")
         action = int(action)
         decision_info = self._last
         self._send(dict(cmd="step", action=action))
@@ -111,7 +120,7 @@ class MecEnv(gym.Env):
         """Metrics of a Java offloading baseline on the same episode (parity checks)."""
         if self._proc is None:
             self._start()
-        self._send(self._reset_command(task_seed, java_offload=offload))
+        self._send(self._reset_command(task_seed, java_offload=offload, flight_control=False))
         message = self._receive()
         return message["info"]
 

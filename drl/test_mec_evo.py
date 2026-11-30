@@ -4,8 +4,9 @@ import unittest
 import numpy as np
 
 from .mec_env import MecEnv, shortest_finish
-from .mec_evo import (ALGOS, LOCAL_FINISH, N, SIZES, UAV_ALIVE, UAV_FINISH, chooser, initial_theta,
-                      objective_key, objective_scores, schedule_hash, split_rngs, training_schedule)
+from .mec_evo import (ALGOS, CLASS0, CLASS1, CLASS2, LOCAL_FINISH, N, PRIORITY, SIZES, UAV_ALIVE, UAV_FINISH,
+                      chooser, initial_theta, objective_key, objective_scores, reduce_linear_weights,
+                      schedule_hash, score_fn, split_rngs, training_schedule)
 from .mec_rl import run_episode
 
 
@@ -22,9 +23,26 @@ class WarmStartTests(unittest.TestCase):
 
     def test_sizes(self):
         self.assertEqual(SIZES["linear"], 20)
+        self.assertEqual(SIZES["linear-reduced"], 17)
         self.assertEqual(SIZES["mlp8"], 19 * 8 + 8 + 8 + 1)
         for policy, n in SIZES.items():
             self.assertEqual(initial_theta(policy).shape, (n,))
+
+    def test_reduce_linear_weights_preserves_scores_and_dead_uav_guard(self):
+        rng = np.random.default_rng(29)
+        for category, priority in zip((CLASS0, CLASS1, CLASS2), (1, 2 / 3, 1 / 3)):
+            full = rng.normal(size=N + 1)
+            reduced = reduce_linear_weights(full)
+            choose_full, choose_reduced = chooser("linear", full), chooser("linear-reduced", reduced)
+            score_full, score_reduced = score_fn("linear", full), score_fn("linear-reduced", reduced)
+            for _ in range(20):
+                x = rng.random(N)
+                x[[CLASS0, CLASS1, CLASS2]] = 0
+                x[category], x[PRIORITY], x[UAV_ALIVE] = 1, priority, 1
+                self.assertAlmostEqual(score_full(x), score_reduced(x), places=12)
+                self.assertEqual(choose_full(x, {}, None), choose_reduced(x, {}, None))
+                x[UAV_ALIVE] = 0
+                self.assertEqual(choose_reduced(x, {}, None), 0)
 
     def test_initial_policy_matches_java_shortest_finish(self):
         env = MecEnv(model_file="experiments/v21-main-model.json", model={"preemptive": True, "arrival_window_s": 60},

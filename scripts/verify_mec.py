@@ -49,22 +49,24 @@ class Model:
         self.area = j["area_m"]
         t = j["trajectory"]
         self.traj, self.radius, self.v = t["type"], t.get("radius_m", 0), t.get("speed_mps", 0)
+        self.flight_interval = t.get("decision_interval_s", 10)
+        self.turn_rad = math.radians(t.get("turn_deg", 30))
         self.static_xy = (t["x_m"], t["y_m"]) if "x_m" in t else None
         if self.traj == "STATIC":
             self.v = 0
         r = j["radio"]
         self.ideal = r["mode"] == "IDEAL"
         self.r = r
-        p = u["propulsion"]
+    def propulsion_w(self, v):
+        p = self.j["uav"]["propulsion"]
         if p["model"] == "NONE":
-            self.prop_w = 0.0
-        else:
-            p0 = p["delta"] / 8 * p["rho"] * p["solidity"] * p["disc_area_m2"] * p["omega_rad_s"] ** 3 * p["radius_m"] ** 3
-            pi = (1 + p["k"]) * p["weight_n"] ** 1.5 / math.sqrt(2 * p["rho"] * p["disc_area_m2"])
-            v, v0, ut = self.v, p["v0_mps"], p["tip_speed_mps"]
-            self.prop_w = (p0 * (1 + 3 * v * v / ut ** 2)
-                           + pi * math.sqrt(math.sqrt(1 + v ** 4 / (4 * v0 ** 4)) - v * v / (2 * v0 * v0))
-                           + 0.5 * p["d0"] * p["rho"] * p["solidity"] * p["disc_area_m2"] * v ** 3)
+            return 0.0
+        p0 = p["delta"] / 8 * p["rho"] * p["solidity"] * p["disc_area_m2"] * p["omega_rad_s"] ** 3 * p["radius_m"] ** 3
+        pi = (1 + p["k"]) * p["weight_n"] ** 1.5 / math.sqrt(2 * p["rho"] * p["disc_area_m2"])
+        v0, ut = p["v0_mps"], p["tip_speed_mps"]
+        return (p0 * (1 + 3 * v * v / ut ** 2)
+                + pi * math.sqrt(math.sqrt(1 + v ** 4 / (4 * v0 ** 4)) - v * v / (2 * v0 * v0))
+                + 0.5 * p["d0"] * p["rho"] * p["solidity"] * p["disc_area_m2"] * v ** 3)
 
     def position(self, t):
         c = self.area / 2
@@ -88,6 +90,54 @@ class Model:
             gain = 10 ** (r["beta0_db"] / 10) * d ** (-r["path_loss_exponent"])
         snr = watts * gain / (10 ** ((r["noise_dbm_per_hz"] - 30) / 10) * share)
         return share * math.log2(1 + snr)
+
+
+def verify_flight(ep, model, horizon, alive_s, fail):
+    """Replay discrete commands from the initial position, independently of logged leg coordinates."""
+    x = y = model.area / 2
+    heading = propulsion = 0.0
+    legs, starts = [], []
+    interval = model.flight_interval
+    turns = {"LEFT": model.turn_rad, "STRAIGHT": 0, "RIGHT": -model.turn_rad}
+    try:
+        commands = rows(ep / "flight.csv")
+    except OSError:
+        fail("missing flight.csv for STEERED trajectory")
+        commands = []
+    for index, command in enumerate(commands):
+        start = index * interval
+        end = min(horizon, (index + 1) * interval)
+        turn = command["turn"]
+        if start >= alive_s or turn not in turns:
+            fail(f"unexpected flight decision {index} at {start}: {turn}")
+            break
+        heading += turns[turn]
+        vx, vy = model.v * math.cos(heading), model.v * math.sin(heading)
+        dx, dy = vx * (end - start), vy * (end - start)
+        speed = model.v
+        if not (0 <= x + dx <= model.area and 0 <= y + dy <= model.area):
+            vx = vy = speed = 0
+        expected = dict(start=start, end=end, x=x, y=y, heading_rad=heading, speed_mps=speed)
+        for key, value in expected.items():
+            if not close(num(command[key]), value):
+                fail(f"flight decision {index} {key}: {command[key]} != {value}")
+        starts.append(start)
+        legs.append((end, x, y, vx, vy))
+        propulsion += model.propulsion_w(speed) * (min(end, alive_s) - start)
+        x += vx * (end - start)
+        y += vy * (end - start)
+    if len(legs) * interval < alive_s - TOL_T:
+        fail("flight decisions do not cover UAV battery service time")
+
+    def position(t):
+        if not legs:
+            return model.area / 2, model.area / 2, model.h
+        i = max(0, bisect_right(starts, t) - 1)
+        end, x0, y0, vx, vy = legs[i]
+        elapsed = min(t, end) - starts[i]
+        return x0 + vx * elapsed, y0 + vy * elapsed, model.h
+
+    return position, propulsion
 
 
 def active_counter(intervals):
@@ -114,6 +164,12 @@ def verify_episode(ep, model, row, errors):
     energy = {int(e["node"]): e for e in rows(ep / "energy.csv")}
     metrics = {m["metric"]: m["value"] for m in rows(ep / "metrics.csv")}
     horizon = num(metrics["horizon_s"])
+    uav_death = num(energy[-1]["death_time"])
+    uav_alive_s = horizon if math.isnan(uav_death) else uav_death
+    if model.traj == "STEERED":
+        position, propulsion = verify_flight(ep, model, horizon, uav_alive_s, fail)
+    else:
+        position, propulsion = model.position, model.propulsion_w(model.v) * uav_alive_s
     T = {int(t["id"]): t for t in tasks}
 
     # ---- timing
@@ -204,7 +260,7 @@ def verify_episode(ep, model, row, errors):
             if not close(b0, math.floor((st + 1e-9) / blk) * blk, abs_=1e-9) and model.v > 0:
                 fail(f"{d} task {l['task']} block start {b0} does not contain segment start {st}")
             dev = devices[int(l["device"])]
-            x, y, z = model.position(b0)
+            x, y, z = position(b0)
             dist = math.sqrt((x - num(dev["x"])) ** 2 + (y - num(dev["y"])) ** 2 + z * z)
             if not close(dist, num(l["distance_m"])):
                 fail(f"{d} task {l['task']} distance {l['distance_m']} != {dist}")
@@ -234,7 +290,7 @@ def verify_episode(ep, model, row, errors):
         alive_s = horizon if math.isnan(death) else death
         if node == -1:
             expect = dict(cpu_j=busy[-1] * model.uav_busy, tx_j=sum(down_s.values()) * model.uav_tx,
-                          rx_j=sum(up_s.values()) * model.uav_rx, idle_j=0.0, propulsion_j=model.prop_w * alive_s)
+                          rx_j=sum(up_s.values()) * model.uav_rx, idle_j=0.0, propulsion_j=propulsion)
             battery = model.uav_battery
         else:
             dv = devices[node]

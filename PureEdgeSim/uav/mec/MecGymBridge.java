@@ -18,13 +18,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** JSON-lines bridge (protocol "mec-v2-1"): Python makes the offloading decision of every arriving task.
- * Scheduler and admission stay fixed Java baselines. One decision = one step; the observation is built only
- * from the policy view of MODEL.md §6, so a learned policy sees exactly what the baselines see.
+/** JSON-lines bridge (protocol "mec-v2-1") for offloading and optional periodic flight decisions.
+ * Scheduler and admission stay fixed Java baselines. One decision = one step.
  *
  * in:  {"cmd":"reset","model_file":..,"model":{patch},"layout_seed":..,"task_seed":..,"scheduler":"EDF","admission":"NONE",
  *       "trace":false}   {"cmd":"save","path":DIR} (after an episode with trace=true)
  *      {"cmd":"step","action":0|1}  (0 = LOCAL, 1 = UAV)       {"cmd":"close"}
+ *      For a STEERED model, reset with flight_control=true to receive decision_kind=flight observations.
+ *      At these events the actions 0, 1 and 2 mean straight, left and right.
  * out: {"ready":true,...}  {"observation":[..],"done":false,"info":{..}}  {"observation":null,"done":true,"info":{metrics}}
  */
 public final class MecGymBridge {
@@ -84,16 +85,46 @@ public final class MecGymBridge {
     }
 
     private Policies.Decision decide(Policies.OffloadView v, MecModel m) {
+        var i = info(v);
+        if (m.trajectory().steered()) i.put("decision_kind", "offload");
+        return readAction(features(v, m), i, 2) == 1 ? Policies.Decision.UAV : Policies.Decision.LOCAL;
+    }
+
+    private MecSimulator.Turn steer(MecSimulator.FlightView v, MecModel m) {
+        var i = info(null);
+        i.put("decision_kind", "flight");
+        i.put("x_m", v.x()); i.put("y_m", v.y()); i.put("heading_rad", v.headingRad());
+        i.put("speed_mps", v.speedMps()); i.put("battery_fraction", v.batteryFraction());
+        i.put("uav_queue", v.queueSize()); i.put("active_tasks", v.activeTasks());
+        i.put("demand_x_m", v.demandX()); i.put("demand_y_m", v.demandY());
+        double area = m.areaM();
+        double[] x = new double[FEATURES];
+        x[0] = v.x() / area;
+        x[1] = v.y() / area;
+        x[2] = (1 + Math.cos(v.headingRad())) / 2;
+        x[3] = (1 + Math.sin(v.headingRad())) / 2;
+        x[4] = v.batteryFraction();
+        x[5] = Math.min(1, v.queueSize() / 50.0);
+        x[6] = Math.min(1, v.activeTasks() / 100.0);
+        x[7] = v.demandX() / area;
+        x[8] = v.demandY() / area;
+        x[9] = v.speedMps() / m.trajectory().speedMps();
+        return MecSimulator.Turn.values()[readAction(x, i, 3)];
+    }
+
+    private int readAction(double[] features, Map<String, Object> info, int actions) {
         var obs = new LinkedHashMap<String, Object>();
-        obs.put("observation", features(v, m)); obs.put("done", false); obs.put("info", info(v));
+        obs.put("observation", features); obs.put("done", false); obs.put("info", info);
         send(obs);
         while (true) {
             var c = read();
             String cmd = c.path("cmd").asText();
             if (cmd.equals("reset") || cmd.equals("close")) throw new Control(c);
-            if (cmd.equals("step") && c.path("action").canConvertToInt() && (c.get("action").asInt() == 0 || c.get("action").asInt() == 1))
-                return c.get("action").asInt() == 1 ? Policies.Decision.UAV : Policies.Decision.LOCAL;
-            send(Map.of("error", "expected step with action 0 or 1, reset or close"));
+            var action = c.path("action");
+            if (cmd.equals("step") && action.isIntegralNumber() && action.canConvertToInt()
+                    && action.asInt() >= 0 && action.asInt() < actions)
+                return action.asInt();
+            send(Map.of("error", "expected step with action in [0," + (actions - 1) + "], reset or close"));
         }
     }
 
@@ -116,6 +147,9 @@ public final class MecGymBridge {
                 if (c.has("model_file")) model = (ObjectNode) json.readTree(Path.of(c.get("model_file").asText()).toFile());
                 if (c.has("model")) model = Json.merge(model, c.get("model"));
                 MecModel m = MecModel.parse(model, Path.of("."));
+                boolean joint = c.path("flight_control").asBoolean(false);
+                if (joint && !m.trajectory().steered())
+                    throw new IllegalArgumentException("flight_control requires a STEERED trajectory");
                 long layout = c.path("layout_seed").asLong(0), seed = c.path("task_seed").asLong(0);
                 var sc = Scenario.generate(m, layout, seed);
                 var base = Policies.parse("ALL_LOCAL+" + c.path("scheduler").asText("EDF") + "+" + c.path("admission").asText("NONE"), 0);
@@ -123,13 +157,16 @@ public final class MecGymBridge {
                 Policies.OffloadPolicy offload = c.has("java_offload")
                         ? Policies.offload(c.get("java_offload").asText(), MecRunner.policySeed(layout, seed)) : v -> decide(v, m);
                 var policy = new Policies.Policy("PYTHON+" + c.path("scheduler").asText("EDF"), offload, base.scheduler(), base.admission());
-                sim = new MecSimulator(sc, policy, c.path("trace").asBoolean(false));
+                sim = new MecSimulator(sc, policy, c.path("trace").asBoolean(false),
+                        joint ? v -> steer(v, m) : v -> MecSimulator.Turn.STRAIGHT);
                 while (!sim.done()) sim.advanceTo(sim.nextEventTime());
                 var done = new LinkedHashMap<String, Object>();
                 done.put("observation", null); done.put("done", true);
                 var i = new LinkedHashMap<String, Object>(info(null));
                 i.put("metrics", MecMetrics.of(sim.result())); i.put("workload_sha256", sc.hash());
                 i.put("model_version", m.version());
+                double clusterSwitch = Scenario.clusterSwitchS(m, seed);
+                if (Double.isFinite(clusterSwitch)) i.put("cluster_switch_s", clusterSwitch);
                 done.put("info", i);
                 send(done);
                 c = read();

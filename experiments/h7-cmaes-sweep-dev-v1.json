@@ -1,0 +1,39 @@
+{
+    "name":  "h7-cmaes-sweep-dev-v1",
+    "hypothesis":  "Initial step size and population can improve the feasibility-constrained energy result at a fixed training budget across independent seeds.",
+    "threshold":  "A setting passes screening if its five-seed mean DVR is at most 5% and at least 4/5 seed-specific paired 95% CIs for marginal J/offered versus SHORTEST_FINISH are entirely below zero. Rank passing settings by mean J/offered; report all settings and the in-grid reference, without claiming a final result.",
+    "source_commit":  "684b9149bd7c56631764c19ee531dcd755b932e5",
+    "protocol":  "Exploratory development sweep separate from campaign_v1. Preserve v2.1 model, H7 objective, scheduler, actions and observation. Final holdout remains SEALED.",
+    "calibration":  "v2.1-main 5 MHz passed G1-G5 in docs/v2/CALIBRATION_V21.md section 5.",
+    "algorithm":  "cmaes",
+    "policy":  "linear",
+    "sigma0":  [
+                   0.1,
+                   0.2,
+                   0.4
+               ],
+    "popsize":  [
+                    12,
+                    24,
+                    48
+                ],
+    "seeds":  [
+                  10,
+                  11,
+                  12,
+                  13,
+                  14
+              ],
+    "reference":  {
+                      "popsize":  24,
+                      "sigma0":  0.2
+                  },
+    "dvr_cap":  0.05,
+    "budget":  11520,
+    "episodes_per_candidate":  16,
+    "checkpoint_every":  3840,
+    "checkpoint_pairs":  "Existing 20-pair VAL_SUBSET. Checkpoint selection uses the H7 objective.",
+    "evaluation_pairs":  "Existing 150-pair VAL, SHA-256 51274fe548a6f0637852c00333010760d0832c18d28f283a7d14d0e27794969a. Includes the checkpoint subset, so all sweep evidence is development-only.",
+    "pairing":  "Reuse the same optimizer seed labels across settings and common split-v1 scenario prefixes. Population changes generation count and therefore the consumed schedule length. Full development evaluation uses identical pairs and requires matching workload hashes.",
+    "outputs":  "Training logs, checkpoints, per-episode metrics, traces, independent verifier, paired bootstrap report; background DVR unavailable."
+}

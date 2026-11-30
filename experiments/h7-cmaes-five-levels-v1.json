@@ -1,0 +1,18 @@
+{
+  "name": "h7-cmaes-five-levels-v1",
+  "hypothesis": "Testing a wider range around the reference configuration can reveal where the tradeoff between exploration, updates and fitness noise stops improving energy under the DVR constraint.",
+  "threshold": "Use the full-budget parent comparison rule: DVR at most 5% in at least 4/5 seeds, lower average marginal J/offered, and matched 95% bootstrap intervals below zero versus the same-seed reference in at least 4/5 seeds. Report every level.",
+  "parent": "target/mec/h7-cmaes-full-budget-sensitivity-v1",
+  "levels": {
+    "sigma0": [0.05, 0.1, 0.2, 0.4, 0.8],
+    "population": [8, 12, 24, 48, 60],
+    "episodes": [4, 8, 16, 32, 40]
+  },
+  "additional_settings": [
+    [0.05, 24, 16], [0.8, 24, 16],
+    [0.2, 8, 16], [0.2, 60, 16],
+    [0.2, 24, 4], [0.2, 24, 40]
+  ],
+  "setting_columns": ["sigma0", "population", "episodes"],
+  "scope": "One factor at a time at the wider levels. Inherit all seeds, model, budget and evaluation settings from the parent run. Thirty additional training runs. Final holdout stays SEALED."
+}

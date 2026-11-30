@@ -9,7 +9,14 @@ import java.util.List;
 public record MecModel(double areaM, int devices, List<DeviceType> deviceTypes, Uav uav, Trajectory.Spec trajectory,
                        Radio radio, boolean preemptive, double arrivalWindowS, double horizonS, double rhoUav,
                        double arrivalRatePerS, double estimateError, List<TaskClass> classes,
-                       double rhoSystem, Hotspots hotspots, Bursts bursts, double initialCharge) {
+                       double rhoSystem, Hotspots hotspots, Bursts bursts, double initialCharge, ClusterDemand clusterDemand) {
+
+    public record ClusterDemand(String mode, double taskShare) {
+        public ClusterDemand {
+            if (!List.of("UNIFORM", "FIXED", "SWITCHING").contains(mode) || !(taskShare > 0.5 && taskShare < 1))
+                throw new IllegalArgumentException("cluster demand requires UNIFORM, FIXED or SWITCHING and task_share in (0.5,1)");
+        }
+    }
 
     /** L4 (MODEL_V21.md): deviceShare of the devices, clustered, generate taskShare of the tasks. */
     public record Hotspots(double deviceShare, double taskShare) {
@@ -126,6 +133,8 @@ public record MecModel(double areaM, int devices, List<DeviceType> deviceTypes, 
 
     /** "v2.1" when any MODEL_V21.md lever is on, else "v2.0". */
     public String version() {
+        if (clusterDemand != null) return "v2.3";
+        if (trajectory.steered()) return "v2.2";
         boolean v21 = radio.plos() || !Double.isNaN(rhoSystem) || hotspots != null || bursts != null || initialCharge != 1
                 || trajectory.offCentre();
         return v21 ? "v2.1" : "v2.0";
@@ -135,7 +144,7 @@ public record MecModel(double areaM, int devices, List<DeviceType> deviceTypes, 
         String w = "model";
         Json.allow(m, w, "area_m", "devices", "device_types", "uav", "trajectory", "radio", "preemptive",
                 "arrival_window_s", "horizon_s", "rho_uav", "arrival_rate_per_s", "estimate_error", "classes",
-                "rho_system", "hotspots", "bursts", "initial_charge");
+                "rho_system", "hotspots", "bursts", "initial_charge", "cluster_demand");
         List<DeviceType> types = new ArrayList<>();
         for (JsonNode t : Json.required(m, "device_types", w)) {
             String tw = w + ".device_types[" + types.size() + "]";
@@ -183,12 +192,21 @@ public record MecModel(double areaM, int devices, List<DeviceType> deviceTypes, 
         if (!Double.isFinite(horizon)) throw new IllegalArgumentException("unbounded deadlines need an explicit horizon_s");
         if (Double.isFinite(maxDeadline) && horizon < window + maxDeadline)
             throw new IllegalArgumentException("horizon_s must cover arrival window + largest deadline");
-        return new MecModel(Json.number(m, "area_m", w), Json.integer(m, "devices", w), types, uav,
+        int devices = Json.integer(m, "devices", w);
+        ClusterDemand demand = null;
+        if (m.has("cluster_demand")) {
+            var c = m.get("cluster_demand");
+            Json.allow(c, "model.cluster_demand", "mode", "task_share");
+            demand = new ClusterDemand(Json.text(c, "mode", "cluster_demand"), Json.number(c, "task_share", "cluster_demand"));
+            if (m.has("hotspots") || devices < 2 || devices % 2 != 0)
+                throw new IllegalArgumentException("cluster_demand requires an even device count and no hotspots");
+        }
+        return new MecModel(Json.number(m, "area_m", w), devices, types, uav,
                 Trajectory.Spec.parse(Json.required(m, "trajectory", w)), radio, Json.bool(m, "preemptive", w, false),
                 window, horizon, Json.number(m, "rho_uav", w, Double.NaN), Json.number(m, "arrival_rate_per_s", w, Double.NaN),
                 Json.number(m, "estimate_error", w, 0), classes, Json.number(m, "rho_system", w, Double.NaN),
                 m.has("hotspots") ? parseHotspots(m.get("hotspots")) : null, m.has("bursts") ? parseBursts(m.get("bursts")) : null,
-                Json.number(m, "initial_charge", w, 1));
+                Json.number(m, "initial_charge", w, 1), demand);
     }
 
     private static Hotspots parseHotspots(JsonNode n) {

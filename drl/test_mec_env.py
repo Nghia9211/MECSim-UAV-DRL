@@ -20,6 +20,39 @@ def play(env, seed, chooser):
 
 
 class MecEnvTests(unittest.TestCase):
+    def test_joint_flight_events_and_offloading(self):
+        model = SMALL | {"trajectory": {"type": "STEERED", "speed_mps": 10,
+                                        "decision_interval_s": 10, "turn_deg": 30}}
+        env = MecEnv(model=model, flight_control=True)
+        try:
+            obs, info = env.reset(options={"task_seed": 0})
+            self.assertEqual((info["decision_kind"], info["now"]), ("flight", 0))
+            start_x, start_y = info["x_m"], info["y_m"]
+            flight = []
+            offloads = 0
+            while True:
+                if info["decision_kind"] == "flight":
+                    flight.append(info)
+                    action = 1 if info["now"] == 0 else (2 if info["now"] == 10 else 0)
+                else:
+                    if offloads == 0:
+                        with self.assertRaises(ValueError):
+                            env.step(2)
+                    offloads += 1
+                    action = 1
+                obs, _, done, _, info = env.step(action)
+                if done:
+                    break
+            self.assertGreater(offloads, 0)
+            self.assertEqual([event["now"] for event in flight[:3]], [0, 10, 20])
+            self.assertAlmostEqual(flight[1]["x_m"], start_x + 100 * math.cos(math.pi / 6))
+            self.assertAlmostEqual(flight[1]["y_m"], start_y + 50)
+            self.assertAlmostEqual(flight[2]["heading_rad"], 0)
+            self.assertTrue(any(event["speed_mps"] == 0 for event in flight[1:]))
+            self.assertEqual(info["model_version"], "v2.2")
+        finally:
+            env.close()
+
     def test_ale2021_reward_uses_selected_route_and_deadline(self):
         info = dict(uav_alive=True, local_finish=12.0, uav_finish=8.0, deadline=10.0,
                     local_energy_j=25.0, uav_energy_j=100.0)
