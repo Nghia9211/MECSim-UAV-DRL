@@ -1,0 +1,21 @@
+{
+  "name": "h7-dvr-cap-sweep-selectv1-v1",
+  "hypothesis": "At fixed CMA-ES settings, relaxing the DVR cap lowers marginal J per offered task, with diminishing returns around 5%, so 5% is a reasonable operating point rather than an arbitrary one.",
+  "threshold": "Descriptive, no pass/fail: report every cap and seed. A cap is eligible for the frontier if at least 4/5 seeds meet it on development validation (mean DVR <= cap). Report paired per-pair J/offered differences versus the same-seed 5% run with pair and layout-cluster bootstrap 95% CIs; retain nonmonotonic results.",
+  "supersedes": "h7-energy-dvr-tradeoff-v1 (stopped: checkpoints were chosen under the old protocol, not selection-v1)",
+  "policy": "linear-reduced",
+  "objective": "energy-constrained",
+  "algo": "cmaes",
+  "sigma0": 0.2,
+  "population": 24,
+  "episodes": 16,
+  "budget": 57600,
+  "val_every": 3840,
+  "seeds": [0, 1, 2, 3, 4],
+  "dvr_caps": [0.01, 0.02, 0.03, 0.04, 0.06, 0.08],
+  "reuse_cap": 0.05,
+  "reuse_runs": "target/mec/h7-main-selectv1-v1/runs/h7r-cmaes-s{0..4} (same settings, same seeds, cap 5%)",
+  "selection": "selection-v1 subset (20 pairs) for checkpoints, cap applied in the same rule",
+  "reporting": "development validation layouts 50-54 x tasks 500-529, via scripts.eval_val",
+  "scope": "30 new runs plus 5 reused 5% runs. Heuristics SHORTEST_FINISH+EDF and DEADLINE_ENERGY+EDF from the main campaign are context. Final holdout stays SEALED."
+}

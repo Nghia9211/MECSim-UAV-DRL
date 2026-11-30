@@ -55,3 +55,15 @@ class PartitionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SelectionPartitionTests(unittest.TestCase):
+    def test_selection_is_ready_and_disjoint_from_report_and_holdout(self):
+        from .mec_rl import EVAL, SELECT, SELECT_SUBSET, VAL
+        selection = load_ready_partition(ROOT / "experiments/selection-v1.json")
+        self.assertEqual(selection["pairs"], SELECT)
+        self.assertTrue(set(SELECT_SUBSET) <= set(SELECT))
+        final = inspect_partition(FINAL)["pairs"]
+        for other in (VAL, EVAL, final):
+            self.assertFalse(set(SELECT) & set(other))
+            self.assertFalse({l for l, _ in SELECT} & {l for l, _ in other})

@@ -1,0 +1,172 @@
+{
+  "name": "h7-stage2a-cmaes-config-select-v1",
+  "hypothesis": "CMA-ES sigma0/population/episodes-per-candidate settings differ in marginal J per offered task at a 5% DVR cap; the best setting is chosen on selection-v1 only.",
+  "threshold": "Choose the setting with DVR<=5% on selection-v1 in at least 4/5 seeds and the lowest mean J per offered task; paired differences vs reference [0.2,24,16] reported, differences below 0.1 J/offered treated as noise and ties go to the reference. Development validation is touched only afterwards, for the single frozen setting.",
+  "policy": "linear-reduced",
+  "algo": "cmaes",
+  "objective": "energy-constrained",
+  "dvr_cap": 0.05,
+  "budget": 57600,
+  "validate_every": 3840,
+  "seeds": [
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "settings": [
+    [
+      0.05,
+      24,
+      16
+    ],
+    [
+      0.1,
+      24,
+      16
+    ],
+    [
+      0.4,
+      24,
+      16
+    ],
+    [
+      0.8,
+      24,
+      16
+    ],
+    [
+      0.2,
+      8,
+      16
+    ],
+    [
+      0.2,
+      12,
+      16
+    ],
+    [
+      0.2,
+      48,
+      16
+    ],
+    [
+      0.2,
+      60,
+      16
+    ],
+    [
+      0.2,
+      24,
+      4
+    ],
+    [
+      0.2,
+      24,
+      8
+    ],
+    [
+      0.2,
+      24,
+      32
+    ],
+    [
+      0.2,
+      24,
+      40
+    ],
+    [
+      0.2,
+      24,
+      16
+    ],
+    [
+      0.1,
+      12,
+      16
+    ],
+    [
+      0.1,
+      48,
+      16
+    ],
+    [
+      0.4,
+      12,
+      16
+    ],
+    [
+      0.4,
+      48,
+      16
+    ],
+    [
+      0.2,
+      24,
+      1
+    ],
+    [
+      0.2,
+      24,
+      2
+    ],
+    [
+      0.1,
+      12,
+      4
+    ],
+    [
+      0.1,
+      24,
+      4
+    ],
+    [
+      0.1,
+      48,
+      4
+    ],
+    [
+      0.2,
+      12,
+      4
+    ],
+    [
+      0.2,
+      48,
+      4
+    ],
+    [
+      0.4,
+      12,
+      4
+    ],
+    [
+      0.4,
+      24,
+      4
+    ],
+    [
+      0.4,
+      48,
+      4
+    ]
+  ],
+  "setting_columns": [
+    "sigma0",
+    "population",
+    "episodes"
+  ],
+  "reference": [
+    0.2,
+    24,
+    16
+  ],
+  "selection_partition": "selection-v1",
+  "selection_checkpoint_pairs": "first 4 tasks of each selection layout (20 pairs)",
+  "supersedes": [
+    "h7-reduced-full-campaign-v1 sweep",
+    "h7-cmaes-low-episodes-interaction-v1"
+  ],
+  "scope": "135 training runs; final holdout stays SEALED; the DVR-cap sweep (Stage 2b) follows with the chosen setting."
+}

@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" font-family="Segoe UI, Arial, Helvetica, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker>
+    <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
+    <g id="cD"><rect x="-37" y="-32" width="74" height="64" rx="8" fill="#fff" stroke="#D55E00" stroke-width="3"/><circle cx="-18" cy="0" r="11" fill="#D55E00"/><text x="12" y="6" font-size="17" font-weight="700" fill="#D55E00">D</text></g>
+    <g id="cS"><rect x="-37" y="-32" width="74" height="64" rx="8" fill="#fff" stroke="#0072B2" stroke-width="3"/><rect x="-28" y="-10" width="20" height="20" fill="#0072B2"/><text x="12" y="6" font-size="17" font-weight="700" fill="#0072B2">S</text></g>
+    <g id="cM"><rect x="-37" y="-32" width="74" height="64" rx="8" fill="#fff" stroke="#009E73" stroke-width="3"/><path d="M-18,-11 L-6,10 L-30,10 z" fill="#009E73"/><text x="12" y="6" font-size="17" font-weight="700" fill="#009E73">M</text></g>
+    <g id="cam"><rect x="-55" y="-34" width="110" height="68" rx="10" fill="#f3f4f6" stroke="#374151" stroke-width="2.5"/><circle cx="0" cy="0" r="20" fill="#fff" stroke="#374151" stroke-width="2.5"/><circle cx="0" cy="0" r="8" fill="#374151"/></g>
+  </defs>
+  <rect width="1600" height="900" fill="#ffffff"/>
+
+  <!-- UAV orbit -->
+  <ellipse cx="1090" cy="110" rx="360" ry="58" fill="none" stroke="#9ca3af" stroke-width="2.5" stroke-dasharray="10 8"/>
+  <text x="1090" y="48" font-size="19" fill="#4b5563" text-anchor="middle">Fixed circular orbit</text>
+  <g transform="translate(1420,110)" stroke="#111827" stroke-width="3" fill="none">
+    <line x1="-26" y1="-18" x2="26" y2="18"/><line x1="26" y1="-18" x2="-26" y2="18"/>
+    <circle cx="-26" cy="-18" r="10" fill="#fff"/><circle cx="26" cy="-18" r="10" fill="#fff"/><circle cx="-26" cy="18" r="10" fill="#fff"/><circle cx="26" cy="18" r="10" fill="#fff"/>
+    <rect x="-11" y="-9" width="22" height="18" rx="4" fill="#111827"/>
+  </g>
+  <line x1="1420" y1="150" x2="1420" y2="236" stroke="#9ca3af" stroke-width="2.5" stroke-dasharray="3 6"/>
+
+  <!-- UAV panel -->
+  <rect x="640" y="236" width="920" height="600" rx="18" fill="#f8fafc" stroke="#374151" stroke-width="3"/>
+  <text x="670" y="280" font-size="26" font-weight="700" fill="#111827">UAV edge server</text>
+  <text x="670" y="346" font-size="20" font-weight="600" fill="#111827">EDF queue (sorted by deadline)</text>
+  <!-- queue cards -->
+  <g transform="translate(730,410)"><use href="#cM"/></g>
+  <g transform="translate(830,410)"><use href="#cD"/></g>
+  <g transform="translate(930,410)"><use href="#cS"/></g>
+  <g transform="translate(1030,410)"><use href="#cD"/></g>
+  <g transform="translate(1130,410)"><use href="#cD"/></g>
+  <g transform="translate(1230,410)"><use href="#cS"/></g>
+  <text x="730" y="470" font-size="16" fill="#6b7280" text-anchor="start" transform="translate(0,22)"></text>
+  <line x1="700" y1="478" x2="1270" y2="478" stroke="#6b7280" stroke-width="2.5" marker-end="url(#ahg)"/>
+  <text x="985" y="506" font-size="17" fill="#4b5563" text-anchor="middle">later deadline  →  earliest deadline (head of queue)</text>
+  <line x1="1300" y1="410" x2="1346" y2="410" stroke="#333" stroke-width="3" marker-end="url(#ah)" display="none"/>
+  <!-- CPU -->
+  <rect x="1350" y="360" width="170" height="100" rx="12" fill="#e5e7eb" stroke="#374151" stroke-width="3"/>
+  <text x="1435" y="402" font-size="22" font-weight="700" fill="#111827" text-anchor="middle">UAV CPU</text>
+  <text x="1435" y="430" font-size="16" fill="#374151" text-anchor="middle">preemptive EDF</text>
+  <line x1="1274" y1="410" x2="1348" y2="410" stroke="#333" stroke-width="3" marker-end="url(#ah)"/>
+  <rect x="670" y="540" width="850" height="64" rx="10" fill="#fff7ed" stroke="#fdba74" stroke-width="2"/>
+  <text x="1095" y="580" font-size="20" fill="#7c2d12" text-anchor="middle" font-style="italic">Priority is a task label; queue order follows deadline, not priority.</text>
+  <!-- legend -->
+  <text x="670" y="662" font-size="20" font-weight="700" fill="#111827">Task classes</text>
+  <g transform="translate(730,730)"><use href="#cD"/></g>
+  <text x="782" y="722" font-size="19" font-weight="700" fill="#111827">DETECT</text><text x="782" y="746" font-size="17" fill="#374151">priority 3 (urgent) · 1–3 s</text>
+  <g transform="translate(1030,730)"><use href="#cS"/></g>
+  <text x="1082" y="722" font-size="19" font-weight="700" fill="#111827">SEGMENT</text><text x="1082" y="746" font-size="17" fill="#374151">priority 2 · 8–20 s</text>
+  <g transform="translate(1290,730)"><use href="#cM"/></g>
+  <text x="1342" y="722" font-size="19" font-weight="700" fill="#111827">MAP</text><text x="1342" y="746" font-size="17" fill="#374151">priority 1 · 30–90 s</text>
+
+  <text x="330" y="196" font-size="18" font-style="italic" fill="#111827" text-anchor="middle">Dashed outline = task waiting for offloading decision</text>
+  <g transform="translate(110,285)"><use href="#cam"/></g>
+  <text x="110" y="343" font-size="18" fill="#111827" text-anchor="middle">Field device 1</text>
+  <line x1="168" y1="285" x2="212" y2="285" stroke="#333" stroke-width="2.5" marker-end="url(#ah)"/>
+  <g transform="translate(262,285)"><use href="#cD"/></g>
+  <rect x="219" y="246" width="86" height="78" rx="10" fill="none" stroke="#111827" stroke-width="2.5" stroke-dasharray="6 5"/>
+  <line x1="307" y1="285" x2="344" y2="285" stroke="#333" stroke-width="2.5" marker-end="url(#ah)"/>
+  <polygon points="410,240 476,285 410,330 344,285" fill="#fef3c7" stroke="#b45309" stroke-width="3"/>
+  <text x="410" y="281" font-size="15" font-weight="700" fill="#78350f" text-anchor="middle">Offloading</text><text x="410" y="299" font-size="15" font-weight="700" fill="#78350f" text-anchor="middle">decision</text>
+  <line x1="476" y1="285" x2="636" y2="285" stroke="#333" stroke-width="3" marker-end="url(#ah)"/>
+  <text x="556" y="275" font-size="17" font-weight="700" fill="#111827" text-anchor="middle">UAV</text>
+  <line x1="410" y1="330" x2="410" y2="347" stroke="#333" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="340" y="349" width="140" height="46" rx="8" fill="#e5e7eb" stroke="#374151" stroke-width="2.5"/>
+  <text x="410" y="369" font-size="15" font-weight="700" fill="#111827" text-anchor="middle">LOCAL</text><text x="410" y="386" font-size="13" fill="#374151" text-anchor="middle">process on device</text>
+  <g transform="translate(110,515)"><use href="#cam"/></g>
+  <text x="110" y="573" font-size="18" fill="#111827" text-anchor="middle">Field device 2</text>
+  <line x1="168" y1="515" x2="212" y2="515" stroke="#333" stroke-width="2.5" marker-end="url(#ah)"/>
+  <g transform="translate(262,515)"><use href="#cS"/></g>
+  <rect x="219" y="476" width="86" height="78" rx="10" fill="none" stroke="#111827" stroke-width="2.5" stroke-dasharray="6 5"/>
+  <line x1="307" y1="515" x2="344" y2="515" stroke="#333" stroke-width="2.5" marker-end="url(#ah)"/>
+  <polygon points="410,470 476,515 410,560 344,515" fill="#fef3c7" stroke="#b45309" stroke-width="3"/>
+  <text x="410" y="511" font-size="15" font-weight="700" fill="#78350f" text-anchor="middle">Offloading</text><text x="410" y="529" font-size="15" font-weight="700" fill="#78350f" text-anchor="middle">decision</text>
+  <line x1="476" y1="515" x2="636" y2="515" stroke="#333" stroke-width="3" marker-end="url(#ah)"/>
+  <text x="556" y="505" font-size="17" font-weight="700" fill="#111827" text-anchor="middle">UAV</text>
+  <line x1="410" y1="560" x2="410" y2="577" stroke="#333" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="340" y="579" width="140" height="46" rx="8" fill="#e5e7eb" stroke="#374151" stroke-width="2.5"/>
+  <text x="410" y="599" font-size="15" font-weight="700" fill="#111827" text-anchor="middle">LOCAL</text><text x="410" y="616" font-size="13" fill="#374151" text-anchor="middle">process on device</text>
+  <g transform="translate(110,745)"><use href="#cam"/></g>
+  <text x="110" y="803" font-size="18" fill="#111827" text-anchor="middle">Field device 3</text>
+  <line x1="168" y1="745" x2="212" y2="745" stroke="#333" stroke-width="2.5" marker-end="url(#ah)"/>
+  <g transform="translate(262,745)"><use href="#cM"/></g>
+  <rect x="219" y="706" width="86" height="78" rx="10" fill="none" stroke="#111827" stroke-width="2.5" stroke-dasharray="6 5"/>
+  <line x1="307" y1="745" x2="344" y2="745" stroke="#333" stroke-width="2.5" marker-end="url(#ah)"/>
+  <polygon points="410,700 476,745 410,790 344,745" fill="#fef3c7" stroke="#b45309" stroke-width="3"/>
+  <text x="410" y="741" font-size="15" font-weight="700" fill="#78350f" text-anchor="middle">Offloading</text><text x="410" y="759" font-size="15" font-weight="700" fill="#78350f" text-anchor="middle">decision</text>
+  <line x1="476" y1="745" x2="636" y2="745" stroke="#333" stroke-width="3" marker-end="url(#ah)"/>
+  <text x="556" y="735" font-size="17" font-weight="700" fill="#111827" text-anchor="middle">UAV</text>
+  <line x1="410" y1="790" x2="410" y2="807" stroke="#333" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="340" y="809" width="140" height="46" rx="8" fill="#e5e7eb" stroke="#374151" stroke-width="2.5"/>
+  <text x="410" y="829" font-size="15" font-weight="700" fill="#111827" text-anchor="middle">LOCAL</text><text x="410" y="846" font-size="13" fill="#374151" text-anchor="middle">process on device</text>
+</svg>

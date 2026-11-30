@@ -1,0 +1,46 @@
+{
+  "name": "h7-cmaes-classcap-main-selectv1-v1",
+  "hypothesis": "With per-class DVR caps DETECT<=1%, SEGMENT<=5%, MAP<=10%, CMA-ES at the reference setting [sigma0 0.2, lambda 24, 16 episodes] meets all three caps (total excess xi ~ 0) at a marginal J per offered task that is within 0.5 J of the pooled-5% CMA-ES (15.89 J on VAL) and well below SHORTEST_FINISH+EDF (18.15 J). Main CMA-ES row for the comparison with priority-aware Ale E2E-DQN and heuristics.",
+  "threshold": "10 seeds (0-9) on selection-v1. Pass: mean xi <= 1 pp on VAL and mean J/offered <= pooled-5% reference + 0.5 J. Reported: per-class DVR, xi, J/offered as mean +/- SD over seeds, number of seeds with xi>0, paired differences vs SHORTEST_FINISH+EDF with bootstrap CI. Pilot seeds 11, 12 (h7-class-cap-pilot-selectv1-v1) are reported as additional, not part of the 10.",
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "settings": [
+    [
+      0.2,
+      24,
+      16
+    ]
+  ],
+  "setting_columns": [
+    "sigma0",
+    "population",
+    "episodes"
+  ],
+  "scope": "10 training runs; GA and DE are not run beyond the pilot (appendix)",
+  "policy": "linear-reduced",
+  "algo": "cmaes",
+  "objective": "class-capped",
+  "class_caps": {
+    "DETECT": 0.01,
+    "SEGMENT": 0.05,
+    "MAP": 0.1
+  },
+  "budget": 57600,
+  "validate_every": 3840,
+  "selection_partition": "selection-v1",
+  "selection_checkpoint_pairs": "first 4 tasks of each selection layout (20 pairs)",
+  "validation": "development-validation-v1 (150 pairs), report-only, once per frozen checkpoint; final-holdout-v1 stays SEALED",
+  "excess_handling": "Lexicographic key (excess>0, excess, J/offered, DVR); small excess accepted and reported, not rejected.",
+  "class_caps_provenance": "Assumption (user decision 2026-12-01); see h7-class-cap-pilot-selectv1-v1.json. Classes, shares, deadlines, priorities are model assumptions.",
+  "code_note": "Run from working copy MECSim-UAV-DRL-h7-classcap-pilot-v1 (class-capped objective); same source.sha256 as the pilot."
+}

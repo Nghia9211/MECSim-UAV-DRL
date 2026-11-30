@@ -17,9 +17,9 @@ Policy tuyến tính dùng **16 đặc trưng và một hệ số chặn**, tổ
 
 - **Seed huấn luyện** chọn luồng RNG của optimizer và lịch kịch bản huấn luyện. Mọi policy đã huấn luyện được đánh giá trên cùng 150 cặp development.
 - **20 cặp chọn checkpoint** nằm trong **150 cặp development validation** gồm 5 layout × 30 task seed. Kết quả hiện tại là validation.
-- **Final holdout** có 150 cặp riêng. Trạng thái **SEALED**, chưa chạy tại lúc kiểm tra. Giữ trạng thái này cho đến khi chốt phương pháp và protocol.
+- **Không dùng final holdout** (quyết định 2026-12-01): không chạy và không đưa vào draft hay báo cáo.
 
-[Mã hóa và tham số](docs/v2/CMA_ES_HYPERPARAMETERS.md) · [Protocol campaign 17 tham số](experiments/h7-reduced-full-campaign-v1.json) · [Manifest final holdout](experiments/final-holdout-v1.json)
+[Mã hóa và tham số](docs/v2/CMA_ES_HYPERPARAMETERS.md) · [Protocol campaign 17 tham số](experiments/h7-reduced-full-campaign-v1.json)
 
 ## Kết quả đã hoàn tất
 

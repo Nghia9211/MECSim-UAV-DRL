@@ -32,6 +32,9 @@ TRAIN_LAYOUTS, TRAIN_TASKS = (1000, 2000), (1_000_000, 2_000_000)
 VAL = [(l, t) for l in range(50, 55) for t in range(500, 530)]
 VAL_SUBSET = [(l, t) for l in range(50, 55) for t in range(500, 504)]
 EVAL = [(l, t) for l in range(200, 205) for t in range(2000, 2030)]
+# selection-v1 (experiments/selection-v1.json): checkpoint/config selection only; VAL is report-only from 2026-11-30.
+SELECT = [(l, t) for l in range(400, 405) for t in range(4000, 4030)]
+SELECT_SUBSET = [(l, t) for l in range(400, 405) for t in range(4000, 4004)]
 TEACHERS = {"shortest_finish": shortest_finish, "deadline_energy": deadline_energy}
 
 
@@ -81,13 +84,28 @@ def run_episode(env, choose, layout, task):
             return info
 
 
+CLASSES = ("DETECT", "SEGMENT", "MAP")
+
+
+def class_pooled(m):
+    """Per task class: (pooled DVR over all episodes, pooled offered count); DVR is NaN if the class never appears."""
+    dvr, offered = {}, {}
+    for c in CLASSES:
+        n = sum(x.get(f"offered_{c}", 0) for x in m)
+        late = sum(x[f"offered_{c}"] * x[f"dvr_{c}"] for x in m if x.get(f"offered_{c}", 0))
+        dvr[c], offered[c] = (late / n if n else math.nan), n
+    return dvr, offered
+
+
 def score(infos):
     """Mean episode DVR and pooled marginal J per on-time task."""
     m = [i["metrics"] for i in infos]
     on = sum(x["on_time"] for x in m)
     offered, marginal = sum(x["offered"] for x in m), sum(x["marginal_j"] for x in m)
+    class_dvr, class_offered = class_pooled(m)
     return dict(dvr=float(np.mean([x["dvr"] for x in m])), j_per_on_time=marginal / on if on else math.nan,
-                on_time=on, episodes=len(m), offered=offered, marginal_j=marginal, j_per_offered=marginal / offered)
+                on_time=on, episodes=len(m), offered=offered, marginal_j=marginal, j_per_offered=marginal / offered,
+                class_dvr=class_dvr, class_offered=class_offered)
 
 
 def policy_chooser(model):
@@ -152,7 +170,7 @@ def train(a):
         model = PPO("MlpPolicy", vec, seed=a.seed, learning_rate=a.lr, n_steps=a.n_steps, batch_size=1024, n_epochs=5,
                 gamma=0.99, gae_lambda=0.95, clip_range=0.1, ent_coef=a.ent_coef, policy_kwargs=dict(net_arch=[128, 128]),
                 device="cpu", verbose=0)
-    log["teacher_validation"] = evaluate_on(lambda o, i, e: teacher(i), VAL_SUBSET)
+    log["teacher_validation"] = evaluate_on(lambda o, i, e: teacher(i), SELECT_SUBSET)
     log["behaviour_cloning"] = dict(skipped="continued from " + a.init_from) if a.init_from else (
         behaviour_clone(model, teacher, a.bc_episodes, a.seed)
         if a.bc_episodes > 0 else dict(skipped=True))
@@ -160,7 +178,7 @@ def train(a):
 
     def checkpoint(step):
         nonlocal best
-        s = evaluate_on(model, VAL_SUBSET)
+        s = evaluate_on(model, SELECT_SUBSET)
         s["steps"] = step
         log["validation"].append(s)
         path = out / f"ckpt-{step:08d}.zip"

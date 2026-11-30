@@ -19,8 +19,9 @@ import torch
 from stable_baselines3 import DQN
 
 from .mec_env import MecEnv, deadline_energy, shortest_finish
+from .mec_evo import parse_class_caps
 from .mec_partitions import load_ready_partition
-from .mec_rl import VAL, VAL_SUBSET, env_kwargs, evaluate_on, policy_chooser, train_env_class, write_evaluation
+from .mec_rl import SELECT_SUBSET, VAL, env_kwargs, evaluate_on, policy_chooser, train_env_class, write_evaluation
 
 SOURCE = "https://arxiv.org/abs/2103.07811"
 NET_ARCH = [256, 512, 512, 512, 256]
@@ -31,9 +32,23 @@ def paper_options():
     return dict(learning_rate=5e-4, batch_size=256, gamma=0.9, policy_kwargs=dict(net_arch=list(NET_ARCH)))
 
 
-def objective(metrics, eta, energy_scale_j):
+CLASS_SHARES = {"DETECT": 0.40, "SEGMENT": 0.45, "MAP": 0.15}  # docs/v2/MODEL.md section 4
+
+
+def class_weights(class_caps):
+    """Priority-aware variant: weight_c proportional to 1/cap_c, normalised so the share-weighted mean weight is 1."""
+    caps = parse_class_caps(class_caps)
+    inverse = {c: 1.0 / cap for c, cap in zip(CLASS_SHARES, caps)}
+    norm = sum(CLASS_SHARES[c] * inverse[c] for c in CLASS_SHARES)
+    return {c: inverse[c] / norm for c in CLASS_SHARES}
+
+
+def objective(metrics, eta, energy_scale_j, weights=None):
     """Validation-only aggregate analogue of the registered paper-shaped step reward (higher is better)."""
     completion = metrics["on_time"] / metrics["offered"] if metrics["offered"] else 0.0
+    if weights is not None:  # class-weighted on-time fraction, the analogue of the weighted step reward
+        completion = sum(weights[c] * metrics["class_offered"][c] * (1 - metrics["class_dvr"][c])
+                         for c in weights if metrics["class_offered"][c]) / metrics["offered"]
     return (1 - eta) * completion - eta * math.log2(1 + metrics["j_per_offered"] / energy_scale_j)
 
 
@@ -43,8 +58,9 @@ def train(a):
     torch.manual_seed(a.seed)
     np.random.seed(a.seed)
     torch.set_num_threads(1)
-    env = train_env_class()(reward_mode="ale2021", reward_eta=a.eta,
-                            reward_energy_scale_j=a.energy_scale_j, **env_kwargs())
+    weights = class_weights(a.class_caps) if a.class_caps else None
+    env = train_env_class()(reward_mode="ale2021", reward_eta=a.eta, reward_energy_scale_j=a.energy_scale_j,
+                            reward_class_weights=weights, **env_kwargs())
     env.reset(seed=a.seed)
     options = paper_options()
     model = DQN("MlpPolicy", env, seed=a.seed, device="cpu", verbose=0, **options,
@@ -60,7 +76,9 @@ def train(a):
         paper_parameters=dict(network=NET_ARCH, batch_size=256, learning_rate=5e-4, gamma=0.9),
         adaptation=dict(action="LOCAL/UAV only", observation="shared 19-feature causal view",
                         fixed_controls="EDF, CPU frequencies, admission, and UAV trajectory",
-                        reward="(1-eta)*F - eta*log2(1+E/energy_scale); C omitted for fixed workload horizon"),
+                        reward="(1-eta)*F - eta*log2(1+E/energy_scale); C omitted for fixed workload horizon"
+                               + ("; F scaled by class weight (priority-aware variant)" if weights else ""),
+                        class_weights=weights),
         assumptions=dict(buffer_size=a.buffer_size, learning_starts=a.learning_starts,
                          target_update_interval=a.target_update_interval,
                          exploration_fraction=a.exploration_fraction, final_epsilon=a.final_epsilon),
@@ -69,8 +87,8 @@ def train(a):
 
     def checkpoint(step):
         nonlocal best
-        metrics = evaluate_on(model, VAL_SUBSET)
-        value = objective(metrics, a.eta, a.energy_scale_j)
+        metrics = evaluate_on(model, SELECT_SUBSET)
+        value = objective(metrics, a.eta, a.energy_scale_j, weights)
         record = dict(step=step, objective=value, **metrics)
         log["validation"].append(record)
         path = out / f"ckpt-{step:08d}.zip"
@@ -130,7 +148,7 @@ def validate(a):
                          checkpoint=log["best_checkpoint"], **evaluate_on(model, VAL)))
     report = dict(
         method="ALE2021_E2E_DQN_ADAPTED",
-        purpose="development validation; checkpoints were already selected on VAL_SUBSET",
+        purpose="development validation; checkpoints selected on selection-v1 subset",
         partition="development-validation-v1",
         pairs=len(VAL),
         pair_sha256=validation_pair_hash(),
@@ -165,6 +183,8 @@ def main():
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--steps", type=int, default=1_000_000)
     t.add_argument("--eval-every", type=int, default=100_000)
+    t.add_argument("--class-caps", default=None,
+                   help="DETECT,SEGMENT,MAP caps; enables the priority-aware reward variant (weights ~ 1/cap)")
     t.add_argument("--eta", type=float, default=0.5)
     t.add_argument("--energy-scale-j", type=float, default=100.0)
     t.add_argument("--buffer-size", type=int, default=100_000)

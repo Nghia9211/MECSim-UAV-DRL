@@ -25,7 +25,8 @@ import numpy as np
 
 from .mec_env import FEATURES, FLIGHT_FEATURES, MecEnv
 from .mec_partitions import load_ready_partition
-from .mec_rl import TRAIN_LAYOUTS, TRAIN_TASKS, VAL, VAL_SUBSET, env_kwargs, run_episode, score, write_evaluation
+from .mec_rl import (CLASSES, TRAIN_LAYOUTS, TRAIN_TASKS, SELECT, SELECT_SUBSET, VAL, env_kwargs, run_episode, score,
+                     write_evaluation)
 
 N = len(FEATURES)
 LOCAL_FINISH, UAV_FINISH, UAV_ALIVE = (FEATURES.index(f) for f in ("local_finish", "uav_finish", "uav_alive"))
@@ -38,7 +39,7 @@ FLIGHT_PARAMS = 2 * (len(FLIGHT_FEATURES) + 1)
 FLIGHT_POLICIES = ("steered-offload", "flight-linear", "joint-linear")
 POLICY_SIZES = SIZES | {"steered-offload": N + 1, "flight-linear": FLIGHT_PARAMS,
                        "joint-linear": N + 1 + FLIGHT_PARAMS}
-OBJECTIVES = ("dvr", "energy-constrained", "total-energy-constrained")
+OBJECTIVES = ("dvr", "energy-constrained", "total-energy-constrained", "class-capped")
 RNG_PROTOCOL = "split-v1"
 OPTIMIZER_STREAM = 0x4F5054  # ASCII OPT
 SCENARIO_STREAM = 0x53434E  # ASCII SCN
@@ -67,22 +68,33 @@ def schedule_hash(schedule):
     return hashlib.sha256(canonical).hexdigest()
 
 
-def objective_key(metrics, objective="dvr", dvr_cap=0.05):
+def class_excess(metrics, class_caps):
+    """Sum over task classes of max(0, class DVR - class cap): 0 means every class cap is met."""
+    if class_caps is None or len(class_caps) != len(CLASSES):
+        raise ValueError("class-capped objective needs one cap per class (DETECT, SEGMENT, MAP)")
+    return sum(max(0.0, metrics["class_dvr"][c] - cap) for c, cap in zip(CLASSES, class_caps)
+               if metrics["class_offered"][c] > 0)
+
+
+def objective_key(metrics, objective="dvr", dvr_cap=0.05, class_caps=None):
     """Lexicographic minimisation key; energy uses all offered tasks to avoid survivor bias."""
     if objective == "dvr":
         return round(metrics["dvr"], 12), metrics["j_per_on_time"]
     if objective not in OBJECTIVES:
         raise ValueError(f"unknown objective: {objective}")
+    if objective == "class-capped":
+        excess = class_excess(metrics, class_caps)
+        return int(excess > 1e-12), round(excess, 12), metrics["j_per_offered"], metrics["dvr"]
     violation = max(0.0, metrics["dvr"] - dvr_cap)
     energy_metric = "total_j_per_offered" if objective == "total-energy-constrained" else "j_per_offered"
     return int(violation > 1e-12), round(violation, 12), metrics[energy_metric], metrics["dvr"]
 
 
-def objective_scores(fitness, objective="dvr", dvr_cap=0.05):
+def objective_scores(fitness, objective="dvr", dvr_cap=0.05, class_caps=None):
     """Convert lexicographic keys to stable ranks accepted by CMA-ES, GA and DE."""
     if objective == "dvr":
         return [float(item[0]) for item in fitness]  # exact registered H6 behaviour
-    keys = [objective_key(item[2], objective, dvr_cap) for item in fitness]
+    keys = [objective_key(item[2], objective, dvr_cap, class_caps) for item in fitness]
     order = sorted(range(len(keys)), key=lambda i: (keys[i], i))
     scores = [0.0] * len(keys)
     for rank, index in enumerate(order):
@@ -299,7 +311,7 @@ ALGOS = {"cmaes": CmaEs, "ga": Ga, "de": De}
 
 # ---------- train / select / evaluate ----------
 def train(a):
-    model_patch, validation = None, VAL_SUBSET
+    model_patch, validation = None, SELECT_SUBSET
     if a.policy in FLIGHT_POLICIES:
         config = json.loads(Path(a.flight_config).read_text(encoding="utf-8"))
         model_patch = config["model"]
@@ -310,6 +322,7 @@ def train(a):
             raise ValueError("training budget exceeds the registered flight pilot limit")
         if min(a.budget, a.popsize, a.episodes) <= 0 or a.budget % (a.popsize * a.episodes):
             raise ValueError("flight pilot needs a positive budget divisible by population times episodes")
+    class_caps = parse_class_caps(a.class_caps) if a.objective == "class-capped" else None
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=False)
     rng, _ = split_rngs(a.seed)
@@ -336,11 +349,14 @@ def train(a):
             log["teacher_validation"] = s.copy()
         path = out / f"ckpt-{used:08d}.npy"
         np.save(path, theta)
-        key = objective_key(s, a.objective, a.dvr_cap)
+        key = objective_key(s, a.objective, a.dvr_cap, class_caps)
         if best is None or key < best[0]:
             best = (key, used, path)
         (out / "train.json").write_text(json.dumps(log, indent=2), encoding="utf-8")
         rule = f"cap {100*a.dvr_cap:.2f}%" if a.objective != "dvr" else "deadline-only"
+        if class_caps is not None:
+            rule = "class caps " + "/".join(f"{100*c:g}" for c in class_caps) + "% excess " + \
+                   f"{100*class_excess(s, class_caps):.2f}pp"
         total = f" total J/offered {s['total_j_per_offered']:.2f}" if model_patch is not None else ""
         print(f"episodes {used}: val DVR {100*dvr:.2f}% J/offered {s['j_per_offered']:.2f} "
               f"J/on {j:.2f}{total} ({rule}; teacher {100*log['teacher_validation']['dvr']:.2f}%)",
@@ -355,7 +371,7 @@ def train(a):
             pairs = schedule[gen]
             X = opt.ask()
             fit = ev.fitness(a.policy, X, pairs)
-            opt.tell(objective_scores(fit, a.objective, a.dvr_cap))
+            opt.tell(objective_scores(fit, a.objective, a.dvr_cap, class_caps))
             used += len(X) * len(pairs)
             gen += 1
             d = [f[0] for f in fit]
@@ -381,12 +397,23 @@ def train(a):
 
 def ev_teacher(ev):
     """SHORTEST_FINISH itself on the validation subset (reference line in the logs)."""
-    return ev.fitness("linear", [initial_theta("linear")], VAL_SUBSET)[0][2]
+    return ev.fitness("linear", [initial_theta("linear")], SELECT_SUBSET)[0][2]
+
+
+def parse_class_caps(text):
+    """'0.01,0.05,0.10' -> (DETECT, SEGMENT, MAP) caps as fractions."""
+    try:
+        caps = tuple(float(x) for x in str(text).split(","))
+    except ValueError:
+        caps = ()
+    if len(caps) != len(CLASSES) or not all(0 <= c <= 1 for c in caps):
+        raise ValueError("--class-caps needs three fractions in [0,1]: DETECT,SEGMENT,MAP")
+    return caps
 
 
 def run_name(log):
     a = log["args"]
-    prefix = "EVO_EC" if a.get("objective") == "energy-constrained" else "EVO"
+    prefix = {"energy-constrained": "EVO_EC", "class-capped": "EVO_CC"}.get(a.get("objective"), "EVO")
     return f"{prefix}_{a['algo'].upper()}_{a['policy']}_s{a['seed']}+EDF+NONE"
 
 
@@ -400,6 +427,8 @@ def select(a):
     Ranking by mean DVR, then mean J; descriptive only, every finished run is evaluated."""
     from collections import defaultdict
     groups, skipped = defaultdict(list), []
+    # selection-v1 for choosing configs; validation (VAL) is report-only
+    pairs, full_key = (SELECT, "selection_full") if a.on == "selection" else (VAL, "validation_full")
     ev = Evaluator(a.workers)
     try:
         for run in a.runs:
@@ -409,28 +438,33 @@ def select(a):
                 skipped.append(str(run)); continue
             if log["args"]["policy"] in FLIGHT_POLICIES:
                 raise ValueError("steered runs require their dedicated development pilot pairs")
-            if "validation_full" not in log:
+            if full_key not in log:
                 theta = np.load(Path(run) / log["best_checkpoint"])
-                log["validation_full"] = ev.fitness(log["args"]["policy"], [theta], VAL)[0][2]
+                log[full_key] = ev.fitness(log["args"]["policy"], [theta], pairs)[0][2]
                 path.write_text(json.dumps(log, indent=2), encoding="utf-8")
             objective = log["args"].get("objective", "dvr")
             cap = float(log["args"].get("dvr_cap", 0.05))
-            groups[(log["args"]["algo"], log["args"]["policy"], objective, cap)].append(
-                dict(run=str(run), **log["validation_full"]))
-            print(run, "full validation DVR %.3f%%" % (100 * log["validation_full"]["dvr"]), flush=True)
-        teacher = ev.fitness("linear", [initial_theta("linear")], VAL)[0][2]
+            caps = parse_class_caps(log["args"]["class_caps"]) if objective == "class-capped" else None
+            groups[(log["args"]["algo"], log["args"]["policy"], objective, cap, caps)].append(
+                dict(run=str(run), **log[full_key]))
+            print(run, "full %s DVR %.3f%%" % (a.on, 100 * log[full_key]["dvr"]), flush=True)
+        teacher = ev.fitness("linear", [initial_theta("linear")], pairs)[0][2]
     finally:
         ev.close()
-    summary = [dict(algo=k[0], policy=k[1], objective=k[2], dvr_cap=k[3],
+    summary = [dict(algo=k[0], policy=k[1], objective=k[2], dvr_cap=k[3], class_caps=k[4],
                     runs=[r["run"] for r in rs], seeds=len(rs),
                     mean_dvr=float(np.mean([r["dvr"] for r in rs])),
                     mean_j=float(np.mean([r["j_per_on_time"] for r in rs])),
-                    mean_j_per_offered=float(np.mean([r["j_per_offered"] for r in rs])))
+                    mean_j_per_offered=float(np.mean([r["j_per_offered"] for r in rs])),
+                    mean_class_dvr={c: float(np.mean([r["class_dvr"][c] for r in rs])) for c in CLASSES}
+                    if k[2] == "class-capped" else None)
                for k, rs in groups.items()]
     def group_key(g):
         aggregate = dict(dvr=g["mean_dvr"], j_per_on_time=g["mean_j"],
                          j_per_offered=g["mean_j_per_offered"])
-        return objective_key(aggregate, g["objective"], g["dvr_cap"])
+        if g["mean_class_dvr"] is not None:
+            aggregate |= dict(class_dvr=g["mean_class_dvr"], class_offered={c: 1 for c in CLASSES})
+        return objective_key(aggregate, g["objective"], g["dvr_cap"], g["class_caps"])
     summary.sort(key=group_key)
     out = dict(best=summary[0] if summary else None, groups=summary, teacher_validation_full=teacher, skipped=skipped)
     Path(a.out).write_text(json.dumps(out, indent=2), encoding="utf-8")
@@ -464,6 +498,8 @@ def main():
     t.add_argument("--popsize", type=int, default=24)
     t.add_argument("--sigma0", type=float, default=0.2)
     t.add_argument("--objective", choices=OBJECTIVES, default="dvr")
+    t.add_argument("--class-caps", default=None,
+                   help="DETECT,SEGMENT,MAP caps as fractions; required by --objective class-capped")
     t.add_argument("--dvr-cap", type=float, default=0.05,
                    help="energy-constrained service cap; experimental non-inferiority threshold, not a real SLA")
     t.add_argument("--val-every", type=int, default=3_840, help="training episodes between validation checkpoints")
@@ -473,6 +509,8 @@ def main():
     s.add_argument("--runs", nargs="+", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--workers", type=int, default=6)
+    s.add_argument("--on", choices=("selection", "validation"), default="selection",
+                   help="selection-v1 ranks configs; validation reports the frozen choice")
     e = sub.add_parser("evaluate")
     e.add_argument("--runs", nargs="+", required=True)
     e.add_argument("--out", required=True)
@@ -484,6 +522,11 @@ def main():
     a = p.parse_args()
     if a.cmd == "train" and not 0 <= a.dvr_cap <= 1:
         p.error("--dvr-cap must be in [0, 1]")
+    if a.cmd == "train" and a.objective == "class-capped":
+        try:
+            parse_class_caps(a.class_caps)
+        except ValueError as error:
+            p.error(str(error))
     if a.cmd == "train" and (a.policy in FLIGHT_POLICIES or a.flight_config or a.objective == "total-energy-constrained"):
         if a.policy not in FLIGHT_POLICIES or not a.flight_config or a.algo != "cmaes" or a.objective != "total-energy-constrained":
             p.error("steered pilot requires a flight policy, --flight-config, CMA-ES and total-energy-constrained")

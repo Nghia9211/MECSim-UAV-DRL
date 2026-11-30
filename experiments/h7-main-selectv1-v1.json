@@ -1,0 +1,48 @@
+{
+  "name": "h7-main-selectv1-v1",
+  "hypothesis": "Under the clean protocol (checkpoints chosen on selection-v1, reporting on development validation) the 17-parameter reduced policy trained by CMA-ES, GA or DE lowers marginal J per offered task versus tuned heuristics at mean DVR <= 5%.",
+  "threshold": "Primary: paired bootstrap 95% CI (5000 replicates) of per-pair J/offered difference vs SHORTEST_FINISH+EDF below zero with mean DVR <= 5% on development validation; report all seeds.",
+  "policy": "linear-reduced",
+  "objective": "energy-constrained",
+  "dvr_cap": 0.05,
+  "budget": 57600,
+  "evo": {
+    "algos": [
+      "cmaes",
+      "ga",
+      "de"
+    ],
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "sigma0": 0.2,
+    "population": 24,
+    "episodes": 16,
+    "note": "registered reference setting, not tuned; hyperparameter sensitivity is deferred"
+  },
+  "ale": {
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "steps": 1000000,
+    "eta": 0.5,
+    "note": "untuned adaptation defaults"
+  },
+  "selection": "selection-v1 subset (20 pairs) for checkpoints",
+  "reporting": "development validation layouts 50-54 x tasks 500-529",
+  "baselines": "Stage 1 frozen choice SHORTEST_FINISH+EDF plus DEADLINE_ENERGY, floor/ceiling, oracle",
+  "holdout": "final-holdout-v1 stays SEALED"
+}

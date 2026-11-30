@@ -1,13 +1,14 @@
 """H6 evolutionary policy search: warm start = SHORTEST_FINISH, optimiser mechanics. Needs build-mec.ps1."""
+import math
 import unittest
 
 import numpy as np
 
 from .mec_env import MecEnv, shortest_finish
 from .mec_evo import (ALGOS, CLASS0, CLASS1, CLASS2, LOCAL_FINISH, N, PRIORITY, SIZES, UAV_ALIVE, UAV_FINISH,
-                      chooser, initial_theta, objective_key, objective_scores, reduce_linear_weights,
-                      schedule_hash, score_fn, split_rngs, training_schedule)
-from .mec_rl import run_episode
+                      chooser, class_excess, initial_theta, objective_key, objective_scores, parse_class_caps,
+                      reduce_linear_weights, schedule_hash, score_fn, split_rngs, training_schedule)
+from .mec_rl import class_pooled, run_episode
 
 
 class WarmStartTests(unittest.TestCase):
@@ -138,6 +139,64 @@ class ObjectiveTests(unittest.TestCase):
         metrics = [self.result(0.06, 1.0), self.result(0.04, 20.0), self.result(0.03, 10.0)]
         fit = [(x["dvr"], x["j_per_on_time"], x) for x in metrics]
         self.assertEqual(objective_scores(fit, "energy-constrained", 0.05), [2.0, 1.0, 0.0])
+
+
+class ClassCappedObjectiveTests(unittest.TestCase):
+    CAPS = (0.01, 0.05, 0.10)
+
+    @staticmethod
+    def result(detect, segment, map_, j):
+        return dict(dvr=0.4 * detect + 0.45 * segment + 0.15 * map_, j_per_offered=j,
+                    class_dvr=dict(DETECT=detect, SEGMENT=segment, MAP=map_),
+                    class_offered=dict(DETECT=100, SEGMENT=100, MAP=100))
+
+    def test_excess_is_zero_when_every_class_meets_its_cap(self):
+        self.assertEqual(class_excess(self.result(0.01, 0.05, 0.10, 9.0), self.CAPS), 0.0)
+
+    def test_excess_sums_only_violations(self):
+        # DETECT over by 1pp, SEGMENT under, MAP over by 5pp
+        self.assertAlmostEqual(class_excess(self.result(0.02, 0.01, 0.15, 9.0), self.CAPS), 0.06)
+
+    def test_feasible_beats_infeasible_even_with_higher_energy(self):
+        feasible, infeasible = self.result(0.0, 0.05, 0.10, 30.0), self.result(0.0, 0.06, 0.10, 1.0)
+        self.assertLess(objective_key(feasible, "class-capped", class_caps=self.CAPS),
+                        objective_key(infeasible, "class-capped", class_caps=self.CAPS))
+
+    def test_smaller_excess_wins_among_infeasible(self):
+        near, far = self.result(0.0, 0.055, 0.10, 30.0), self.result(0.0, 0.08, 0.10, 1.0)
+        self.assertLess(objective_key(near, "class-capped", class_caps=self.CAPS),
+                        objective_key(far, "class-capped", class_caps=self.CAPS))
+
+    def test_inside_caps_lower_energy_wins(self):
+        cheap, dear = self.result(0.005, 0.04, 0.09, 10.0), self.result(0.0, 0.01, 0.0, 20.0)
+        self.assertLess(objective_key(cheap, "class-capped", class_caps=self.CAPS),
+                        objective_key(dear, "class-capped", class_caps=self.CAPS))
+
+    def test_caps_are_required_and_validated(self):
+        with self.assertRaises(ValueError):
+            objective_key(self.result(0, 0, 0, 1.0), "class-capped")
+        for bad in ("0.05", "0.01,0.05", "a,b,c", "0.01,0.05,1.5"):
+            with self.assertRaises(ValueError):
+                parse_class_caps(bad)
+        self.assertEqual(parse_class_caps("0.01,0.05,0.10"), self.CAPS)
+
+    def test_scores_rank_by_class_excess(self):
+        metrics = [self.result(0.0, 0.08, 0.10, 1.0), self.result(0.0, 0.05, 0.10, 20.0), self.result(0.0, 0.06, 0.10, 1.0)]
+        fit = [(x["dvr"], 0.0, x) for x in metrics]
+        self.assertEqual(objective_scores(fit, "class-capped", class_caps=self.CAPS), [2.0, 0.0, 1.0])
+
+
+class ClassPooledTests(unittest.TestCase):
+    def test_class_dvr_is_pooled_over_episodes_not_averaged(self):
+        episodes = [dict(offered_DETECT=100, dvr_DETECT=0.10, offered_SEGMENT=10, dvr_SEGMENT=0.0,
+                         offered_MAP=0, dvr_MAP=float("nan")),
+                    dict(offered_DETECT=300, dvr_DETECT=0.0, offered_SEGMENT=10, dvr_SEGMENT=0.5,
+                         offered_MAP=0, dvr_MAP=float("nan"))]
+        dvr, offered = class_pooled(episodes)
+        self.assertAlmostEqual(dvr["DETECT"], 10 / 400)
+        self.assertAlmostEqual(dvr["SEGMENT"], 0.25)
+        self.assertTrue(math.isnan(dvr["MAP"]))
+        self.assertEqual(offered, dict(DETECT=400, SEGMENT=20, MAP=0))
 
 
 if __name__ == "__main__":

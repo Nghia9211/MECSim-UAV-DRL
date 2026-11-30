@@ -27,7 +27,7 @@ class MecEnv(gym.Env):
 
     def __init__(self, model_file="experiments/base-model.json", model=None, scheduler="EDF", admission="NONE",
                  layout_seed=0, energy_weight=0.0, trace=False, reward_mode="legacy", reward_eta=0.5,
-                 reward_energy_scale_j=100.0, flight_control=False):
+                 reward_energy_scale_j=100.0, flight_control=False, reward_class_weights=None):
         self.model_file, self.model, self.scheduler, self.admission = model_file, model or {}, scheduler, admission
         self.layout_seed, self.energy_weight, self.trace = layout_seed, energy_weight, trace
         if reward_mode not in ("legacy", "ale2021"):
@@ -40,6 +40,7 @@ class MecEnv(gym.Env):
             raise ValueError("reward_energy_scale_j must be positive")
         self.reward_mode, self.reward_eta = reward_mode, reward_eta
         self.reward_energy_scale_j = reward_energy_scale_j
+        self.reward_class_weights = reward_class_weights
         self.flight_control = flight_control
         self.action_space = gym.spaces.Discrete(3 if flight_control else 2)
         self.observation_space = gym.spaces.Box(0.0, 1.0, shape=(len(FEATURES),), dtype=np.float32)
@@ -106,7 +107,8 @@ class MecEnv(gym.Env):
         message = self._receive()
         info = message["info"]
         if self.reward_mode == "ale2021":
-            reward = ale2021_reward(decision_info, action, self.reward_eta, self.reward_energy_scale_j)
+            reward = ale2021_reward(decision_info, action, self.reward_eta, self.reward_energy_scale_j,
+                                    self.reward_class_weights)
         else:
             reward = ((info["on_time"] - self._last["on_time"]) - (info["violated"] - self._last["violated"])
                       - self.energy_weight * (info["marginal_j"] - self._last["marginal_j"]) / 100)
@@ -158,7 +160,7 @@ def deadline_energy(info):
     return 1 if info["uav_finish"] < info["local_finish"] else 0
 
 
-def ale2021_reward(info, action, eta=0.5, energy_scale_j=100.0):
+def ale2021_reward(info, action, eta=0.5, energy_scale_j=100.0, class_weights=None):
     """Paper-shaped immediate reward for the Ale et al. (2021) adaptation.
 
     The source reward is ``(1-eta)*beta1*F - eta*beta2*log2(E) + C``.  In this model CPU frequencies are fixed,
@@ -179,5 +181,7 @@ def ale2021_reward(info, action, eta=0.5, energy_scale_j=100.0):
     if not np.isfinite(energy) or energy < 0:
         raise ValueError("chosen forecast energy must be finite and nonnegative")
     completed_on_time = 1.0 if finish <= info["deadline"] else 0.0
+    if class_weights is not None:  # priority-aware variant: the completion term is scaled by the task class weight
+        completed_on_time *= class_weights[info["class"]]
     return (1 - eta) * completed_on_time - eta * np.log2(1 + energy / energy_scale_j)
 

@@ -1,0 +1,33 @@
+{
+  "name": "h7-cmaes-hparam-sweep-selectv1-v1",
+  "hypothesis": "At the 5% DVR cap, CMA-ES marginal J per offered task depends on sigma0, population size (lambda, hence mu=lambda/2 and mu_eff) and episodes per candidate at the fixed 57,600-episode budget. Too small sigma0 stalls in the init basin, too large a sigma0 or too few generations (large lambda) under-converges, and too few episodes per candidate make the rank signal noisy.",
+  "threshold": "One-factor-at-a-time around the reference [0.2,24,16], 5 paired seeds (5-9) on selection-v1. A value is better than the reference if its mean J/offered is lower by >=0.1 J (below that is noise; ties go to the reference) AND DVR<=5% in >=4/5 seeds; paired per-seed differences vs the reference are reported with the range over seeds. Stage 2 (interaction grid of the best two values per axis, 3 seeds minimum) runs only if some axis shows a better value; it is registered as a new config version. No tuning on development validation: VAL is evaluated once, afterwards, for the single frozen setting. Effect of c_sigma, c_c, c_1, c_mu is not swept: pycma sets them from n=17 and mu_eff.",
+  "policy": "linear-reduced",
+  "algo": "cmaes",
+  "objective": "energy-constrained",
+  "dvr_cap": 0.05,
+  "budget": 57600,
+  "validate_every": 3840,
+  "seeds": [5, 6, 7, 8, 9],
+  "settings": [
+    [0.05, 24, 16],
+    [0.1, 24, 16],
+    [0.4, 24, 16],
+    [0.8, 24, 16],
+    [0.2, 8, 16],
+    [0.2, 12, 16],
+    [0.2, 48, 16],
+    [0.2, 60, 16],
+    [0.2, 24, 2],
+    [0.2, 24, 4],
+    [0.2, 24, 8],
+    [0.2, 24, 32]
+  ],
+  "setting_columns": ["sigma0", "population", "episodes"],
+  "reference": [0.2, 24, 16],
+  "reference_runs_reused": "h7-main-selectv1-v1 runs h7r-cmaes-s5..s9 (same code, same settings, same seeds)",
+  "selection_partition": "selection-v1",
+  "selection_checkpoint_pairs": "first 4 tasks of each selection layout (20 pairs)",
+  "supersedes": ["h7-stage2a-cmaes-config-select-v1 (27 settings x 5 seeds = 135 runs; 4 partial runs left in the -PAUSED directory, not reused)"],
+  "scope": "60 training runs (12 settings x 5 seeds); final holdout stays SEALED. Queued after the DVR-cap sweep finishes to avoid CPU contention."
+}
