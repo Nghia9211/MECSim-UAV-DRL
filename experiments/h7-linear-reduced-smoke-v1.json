@@ -1,0 +1,18 @@
+{
+  "name": "h7-linear-reduced-smoke-v1",
+  "hypothesis": "A 17-parameter linear policy can reproduce the full 20-parameter H7 policy under the fixed v2.1 task-class coding and UAV-alive guard.",
+  "threshold": "Equivalent converted weights make identical decisions and produce the same metrics within numeric tolerance on the smoke pairs. CMA-ES completes a reduced-policy smoke and the independent trace verifier passes.",
+  "model": "v2.1-main",
+  "probe_pairs": [[66, 550], [67, 551]],
+  "smoke_train": {
+    "seed": 5,
+    "budget": 6,
+    "episodes": 1,
+    "population": 6,
+    "sigma0": 0.2,
+    "validate_every": 6,
+    "dvr_cap": 0.05
+  },
+  "reference_checkpoint": "target/smoke/steered-cmaes-baselines-v1/h7-cmaes-linear-s0.npy",
+  "scope": "Local smoke only. No server campaign or final holdout."
+}

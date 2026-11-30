@@ -1,0 +1,40 @@
+{
+  "name": "h6-evo",
+  "registered": "2026-11-17, before any H6 run above smoke size (smoke: 1 CMA-ES run, 1536 episodes, target/smoke)",
+  "hypothesis": "Evolutionary policy search without RL (CMA-ES, GA, DE over a linear score of the 19 H5 features; CMA-ES over an MLP 19-8-1), warm-started exactly at SHORTEST_FINISH and trained only on training seeds, lowers evaluation-v21 DVR versus SHORTEST_FINISH+EDF+NONE.",
+  "threshold": "Per (algorithm, policy class): contribution if at least 4 of 5 seeds have a paired 95% bootstrap CI of the DVR difference vs SHORTEST_FINISH+EDF+NONE entirely below 0 (same criterion as H5, PLAN_HUONG_2_3.md 7.4). Comparison with RL H5a-long (same evaluation episodes, paired) is descriptive. All 20 final policies are evaluated once and all are reported; the ranking of algorithms uses full validation only.",
+  "protocol": {
+    "problem": "identical to H5a: action LOCAL/UAV per arriving task, observation = 19 features of drl/mec_env.py, scheduler EDF with preemption, no admission, model experiments/v21-main-model.json + preemptive",
+    "policy": "UAV iff score(x) > 0 and UAV alive; linear score = w.x + b (20 parameters); mlp8 = tanh hidden layer of 8 (169 parameters); both start at SHORTEST_FINISH (checked against Java in drl/test_mec_evo.py)",
+    "fitness": "mean episode DVR on 16 training episodes (layouts 1000-1999, task seeds 1e6-2e6) shared by all candidates of a generation, redrawn each generation; energy is not in the fitness and is reported",
+    "budget": "57600 training episodes per run (about 86M decisions; H5a + H5a-long used 4M PPO steps, about 2700 episodes, so the simulation budget is not equal and is reported)",
+    "checkpoints": "every 3840 training episodes plus the start: candidate = CMA-ES mean, or best individual of the last generation for GA/DE; validation subset (layouts 50-54 x task seeds 500-503, 20 episodes), lowest DVR then lowest J, ties keep the earlier one",
+    "algorithms": {
+      "cmaes": "pycma 4.x, popsize 24, sigma0 0.2 (diagonal covariance above 100 parameters)",
+      "ga": "real-coded, popsize 24, elitism 2, tournament 3, uniform crossover p 0.9, Gaussian mutation rate max(1/n, 0.05) scale 0.1, initial population theta0 + N(0, 0.2)",
+      "de": "DE/rand/1/bin F 0.5 CR 0.9, popsize 24, targets and trials scored on the same episodes (48 candidates per generation)"
+    },
+    "runs": "cmaes/linear, ga/linear, de/linear, cmaes/mlp8 x seeds 0-4 = 20 runs",
+    "evaluation": "layouts 200-204 x task seeds 2000-2029 (150 episodes), opened once, with H4 heuristic rows of variant e0-pre-circle; verifier scripts/verify_mec.py; report scripts/mec_report.py --reference SHORTEST_FINISH+EDF+NONE"
+  },
+  "args": {
+    "budget": 57600,
+    "episodes": 16,
+    "popsize": 24,
+    "sigma0": 0.2,
+    "val_every": 3840,
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "amendments": [
+    {
+      "date": "2026-11-17",
+      "change": "User asked for an early result. The final policy of run cmaes/linear seed 0 (its checkpoint already fixed by its own validation subset) is evaluated once on evaluation-v21 as soon as it finishes, into target/mec/h6-evo-preview-cmaes-linear-s0. Nothing is chosen from this preview; the full run re-evaluates the same deterministic policy and must give identical rows."
+    }
+  ]
+}

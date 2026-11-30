@@ -1,0 +1,20 @@
+{
+  "name": "steered-cmaes-pilot-v1",
+  "hypothesis": "CMA-ES can learn both periodic steering and per-task offloading with a shared, constrained whole-system energy objective.",
+  "threshold": "All runs finish and the independent verifier passes. A performance signal requires DVR <= 5% and lower pooled total joules per offered task than straight steering plus the initial offloader on the separate development probe. Report all controls and seeds.",
+  "model": {
+    "arrival_window_s": 60,
+    "trajectory": {"type": "STEERED", "speed_mps": 10, "decision_interval_s": 10, "turn_deg": 30}
+  },
+  "policies": ["steered-offload", "flight-linear", "joint-linear"],
+  "seeds": [20, 21],
+  "checkpoint_pairs": [[55, 530], [56, 531]],
+  "probe_pairs": [[63, 544], [63, 545], [64, 544], [64, 545]],
+  "max_training_episodes_per_run": 8,
+  "population": 4,
+  "episodes_per_candidate": 1,
+  "checkpoint_every": 8,
+  "sigma0": 0.2,
+  "dvr_cap": 0.05,
+  "scope": "Development-only smoke. Six runs of eight training episodes and four checkpoint episodes, then seven policies on four probe pairs: 100 simulator episodes total. No calibration or final holdout claim."
+}

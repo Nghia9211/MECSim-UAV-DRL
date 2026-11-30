@@ -1,0 +1,14 @@
+{
+  "name": "final-holdout-v1",
+  "status": "SEALED",
+  "registered": "2026-11-25 before any simulator episode on these pairs",
+  "purpose": "One final paired comparison after every algorithm, hyperparameter, checkpoint rule and ablation is frozen.",
+  "order": "layout-major-cartesian",
+  "layouts": {"start": 3000, "stop": 3005},
+  "tasks": {"start": 3000000, "stop": 3000030},
+  "expected_episodes": 150,
+  "sha256": "56f57ab39298f6b80bc1bd0a2cc1fa31d805770eeb1041ec96adc4b18975f02e",
+  "opening_rule": "Change SEALED to READY in a dedicated commit only after tuning is complete and list the frozen algorithm/config commit hashes in that commit message.",
+  "after_opening": "Never use results from this partition to alter models, rewards, features, algorithms, hyperparameters or checkpoint selection. Any change requires a separately registered new holdout.",
+  "legacy_note": "evaluation-v21 (layouts 200..204 x tasks 2000..2029) is RETIRED for final claims because it has been inspected repeatedly."
+}

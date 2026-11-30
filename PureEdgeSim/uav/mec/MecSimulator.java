@@ -63,12 +63,22 @@ public final class MecSimulator {
     }
     public record Result(Scenario scenario, String policy, List<Outcome> outcomes, List<Energy> energy, double horizon,
                          double uavQueueTimeAverage, int uavQueueMax, long decisionNanos, int decisions,
-                         List<CpuSegment> cpuSegments, List<LinkSegment> linkSegments) { }
+                         List<CpuSegment> cpuSegments, List<LinkSegment> linkSegments,
+                         List<FlightLeg> flightLegs) { }
+
+    public enum Turn { STRAIGHT, LEFT, RIGHT }
+    public record FlightLeg(double start, double end, double x, double y, double heading, double speed, Turn turn) { }
+    public record FlightView(double now, double x, double y, double headingRad, double speedMps,
+                             double batteryFraction, int queueSize, int activeTasks,
+                             double demandX, double demandY) { }
+    @FunctionalInterface public interface FlightPolicy { Turn choose(FlightView view); }
 
     private final Scenario sc;
     private final MecModel m;
     private final Policy policy;
     private final Trajectory path;
+    private final SteeredTrajectory steered;
+    private final FlightPolicy flightPolicy;
     private final boolean trace;
     private final List<TaskState> tasks = new ArrayList<>();
     private final List<TaskState> active = new ArrayList<>();
@@ -89,8 +99,14 @@ public final class MecSimulator {
     private Result result;
 
     public MecSimulator(Scenario scenario, Policy policy, boolean trace) {
+        this(scenario, policy, trace, view -> Turn.STRAIGHT);
+    }
+
+    public MecSimulator(Scenario scenario, Policy policy, boolean trace, FlightPolicy flightPolicy) {
         this.sc = scenario; this.m = scenario.model(); this.policy = policy; this.trace = trace;
         this.path = m.trajectory().build(m.areaM(), m.uav().altitudeM());
+        this.steered = path instanceof SteeredTrajectory steering ? steering : null;
+        this.flightPolicy = java.util.Objects.requireNonNull(flightPolicy);
         for (var t : scenario.tasks()) tasks.add(new TaskState(t));
         uavCpu = new Cpu(UAV, m.uav().speedGcps(), m.uav().busyW());
         int n = scenario.devices().size();
@@ -199,17 +215,38 @@ public final class MecSimulator {
             uavAlive = false; uavDeath = now;
             for (var s : new ArrayList<>(active)) if (s.route == Route.UAV) drop(s, Status.DROP_UAV_BATTERY);
         }
-        // 4. arrivals, in (arrival, id) order
+        // 4. flight commands see the current backlog before any simultaneous arrivals.
+        if (steered != null && uavAlive && now < m.horizonS() && now >= steered.nextDecision()) {
+            var turn = java.util.Objects.requireNonNull(flightPolicy.choose(flightView()));
+            double end = Math.min(m.horizonS(), steered.nextDecision() + m.trajectory().decisionIntervalS());
+            steered.steer(now, end, turn);
+        }
+        // 5. arrivals, in (arrival, id) order
         while (arrivalIndex < tasks.size() && tasks.get(arrivalIndex).t.arrival() <= now + EPS_T) arrive(tasks.get(arrivalIndex++));
-        // 5. horizon
+        // 6. horizon
         if (now >= m.horizonS() - EPS_T) { finish(); return; }
-        // 6. dispatch
+        // 7. dispatch
         if (uavAlive) dispatch(uavCpu);
         for (Cpu c : deviceCpu) if (deviceAlive[c.node]) dispatch(c);
         int q = uavCpu.ready.size() + (uavCpu.running == null ? 0 : 1);
         uavQueueMax = Math.max(uavQueueMax, q);
-        // 7. link rates for the next interval
+        // 8. link rates for the next interval
         refreshLinks();
+    }
+
+    private FlightView flightView() {
+        var position = path.position(now);
+        double x = 0, y = 0;
+        for (var task : active) {
+            var device = sc.devices().get(task.t.device());
+            x += device.x();
+            y += device.y();
+        }
+        int count = active.size();
+        return new FlightView(now, position[0], position[1], steered.heading(), path.speedMps(),
+                Math.max(0, uavRemainingJ() / m.uav().batteryJ()),
+                uavCpu.ready.size() + (uavCpu.running == null ? 0 : 1), count,
+                count == 0 ? position[0] : x / count, count == 0 ? position[1] : y / count);
     }
 
     private void cpuDone(Cpu c) {
@@ -314,7 +351,8 @@ public final class MecSimulator {
         for (var d : sc.devices()) energy.add(new Energy(d.id(), devCpuJ[d.id()], devTxJ[d.id()], devRxJ[d.id()],
                 devIdleJ[d.id()], 0, d.batteryJ(), devDeath[d.id()]));
         result = new Result(sc, policy.name(), outcomes, energy, m.horizonS(), uavQueueIntegral / m.horizonS(), uavQueueMax,
-                decisionNanos, decisions, List.copyOf(cpuSegments), List.copyOf(linkSegments));
+                decisionNanos, decisions, List.copyOf(cpuSegments), List.copyOf(linkSegments),
+                trace && steered != null ? steered.history() : List.of());
     }
 
     // ------------------------------------------------------------------ links
@@ -367,10 +405,12 @@ public final class MecSimulator {
 
     private double computeNext() {
         double n = m.horizonS();
+        if (steered != null && uavAlive) n = Math.min(n, steered.nextDecision());
         if (arrivalIndex < tasks.size()) n = Math.min(n, tasks.get(arrivalIndex).t.arrival());
         for (Cpu c : allCpus()) if (c.running != null) n = Math.min(n, now + c.running.remaining / c.speed);
         for (Link l : links) n = Math.min(n, now + l.bits / l.rate);
-        if (!links.isEmpty() && path.speedMps() > 0) n = Math.min(n, blockStart(now) + m.radio().blockS());
+        if (!links.isEmpty() && (steered != null || path.speedMps() > 0))
+            n = Math.min(n, blockStart(now) + m.radio().blockS());
         for (var s : active) n = Math.min(n, s.t.deadline());
         int[] up = new int[deviceCpu.length], down = new int[deviceCpu.length];
         for (Link l : links) if (l.up) up[l.task.t.device()]++; else down[l.task.t.device()]++;

@@ -1,0 +1,19 @@
+{
+  "name": "h7-energy-dvr-tradeoff-v1",
+  "hypothesis": "Changing the DVR constraint at fixed CMA-ES settings changes the observed trade-off between deadline violations and marginal energy.",
+  "threshold": "Report every tested cap and seed. A point is eligible for a descriptive frontier if at least 4/5 seeds meet its intended cap on development validation. Plot measured DVR, report paired energy differences versus the same-seed 5% reference, and retain any observed nonmonotonic results.",
+  "base_commit": "684b9149bd7c56631764c19ee531dcd755b932e5",
+  "parent": "target/mec/h7-reduced-full-campaign-v1",
+  "policy": "linear-reduced",
+  "sigma0": 0.2,
+  "population": 24,
+  "episodes_per_candidate": 4,
+  "budget": 57600,
+  "validate_every": 3840,
+  "seeds": [5, 6, 7, 8, 9],
+  "dvr_caps": [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08],
+  "reuse_cap": 0.05,
+  "development_pairs_sha256": "51274fe548a6f0637852c00333010760d0832c18d28f283a7d14d0e27794969a",
+  "bootstrap": {"replicates": 5000, "seed": 20261130},
+  "scope": "Thirty new runs and five reused 5% runs. Compare with SHORTEST_FINISH, DEADLINE_ENERGY and five existing deadline-first H6 checkpoints. H6 seeds differ and provide descriptive context. Final holdout stays SEALED."
+}

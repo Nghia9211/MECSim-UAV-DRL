@@ -39,6 +39,13 @@ public final class MecTrace {
         for (var l : r.linkSegments()) links.add(String.join(",", l.up() ? "UP" : "DOWN", s(l.task()), s(l.device()),
                 s(l.start()), s(l.end()), s(l.rateBps()), s(l.sharing()), s(l.distanceM()), s(l.blockStart())));
         write(dir.resolve("links.csv"), links);
+        if (r.scenario().model().trajectory().steered()) {
+            var flight = new ArrayList<String>(List.of("start,end,x,y,heading_rad,speed_mps,turn"));
+            for (var leg : r.flightLegs())
+                flight.add(String.join(",", s(leg.start()), s(leg.end()), s(leg.x()), s(leg.y()),
+                        s(leg.heading()), s(leg.speed()), leg.turn().name()));
+            write(dir.resolve("flight.csv"), flight);
+        }
         var energy = new ArrayList<String>(List.of("node,cpu_j,tx_j,rx_j,idle_j,propulsion_j,battery_j,death_time"));
         for (var e : r.energy()) energy.add(String.join(",", s(e.node()), s(e.cpuJ()), s(e.txJ()), s(e.rxJ()), s(e.idleJ()),
                 s(e.propulsionJ()), s(e.batteryJ()), s(e.deathTime())));

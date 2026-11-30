@@ -1,0 +1,35 @@
+{
+    "name":  "steered-cmaes-baselines-v1",
+    "hypothesis":  "Joint CMA-ES can improve pooled whole-system J per offered task over fixed and heuristic steering on the same development probe.",
+    "threshold":  "DVR at most 5 percent and lower whole-system J per offered task than circle100 + H7 and demand steering + H7. Descriptive pilot only; no final holdout.",
+    "base_protocol":  "experiments/steered-cmaes-pilot-v1.json",
+    "probe_pairs":  [
+                        [
+                            63,
+                            544
+                        ],
+                        [
+                            63,
+                            545
+                        ],
+                        [
+                            64,
+                            544
+                        ],
+                        [
+                            64,
+                            545
+                        ]
+                    ],
+    "fixed_radii_m":  [
+                          100,
+                          200
+                      ],
+    "random_seed":  7001,
+    "h7_checkpoint":  "h7-cmaes-linear-s0/ckpt-00042240.npy from completed dc_2_user01 campaign at 684b914",
+    "joint_seed_checkpoints":  [
+                                   20,
+                                   21
+                               ],
+    "scope":  "Frozen checkpoints. Four baselines plus both joint seeds on four identical pairs. Same v2.1 radio, altitude, traffic and EDF settings; only trajectory or policy differs. Joint policies use their learned offload heads, while the four baselines share the same frozen H7 offloader."
+}

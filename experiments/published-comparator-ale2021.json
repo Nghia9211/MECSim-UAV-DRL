@@ -1,0 +1,55 @@
+{
+  "name": "published-comparator-ale2021",
+  "hypothesis": "An explicitly adapted E2E-DQN from Ale et al. (2021), restricted to the same per-task LOCAL/UAV action and 19 causal observations as v2, provides a published energy/deadline-aware comparator without receiving trajectory, scheduler, admission, or CPU-frequency control.",
+  "threshold": "Implementation gate before any campaign: the reward and published hyperparameters pass unit tests; a deterministic smoke run finishes; the verifier passes its trace; and the manifest states ADAPTED rather than REPRODUCED. Scientific comparison later requires five independent training seeds and the still-unopened replacement evaluation partition after issue 6 is closed.",
+  "source": {
+    "title": "Delay-aware and Energy-Efficient Computation Offloading in Mobile Edge Computing Using Deep Reinforcement Learning",
+    "authors": "Laha Ale, Ning Zhang, Xiaojie Fang, Xianfu Chen, Shaohua Wu, Longzhuang Li",
+    "year": 2021,
+    "url": "https://arxiv.org/abs/2103.07811",
+    "status": "adapted comparator, not an original-paper reproduction"
+  },
+  "shared_problem": {
+    "model": "experiments/v21-main-model.json + {preemptive:true}",
+    "observation": "the shared 19-feature causal policy view",
+    "action": "0=LOCAL, 1=UAV per arriving task",
+    "fixed_controls": "EDF scheduler, no admission, fixed CPU frequencies, exogenous UAV trajectory",
+    "workload": "the same generated disaster/background episode and workload hash as every paired baseline"
+  },
+  "paper_parameters": {
+    "algorithm": "DQN with replay and target network",
+    "hidden_layers": [256, 512, 512, 512, 256],
+    "batch_size": 256,
+    "learning_rate": 0.0005,
+    "gamma": 0.9
+  },
+  "adaptation": {
+    "removed_rights": "MEC-server choice and CPU-frequency allocation; v2 has one UAV edge and locked CPU frequencies",
+    "added_local_action": "LOCAL is the alternative execution destination in the v2 binary action",
+    "reward": "(1-eta)*F - eta*log2(1+E/energy_scale_j), using decision-time causal finish/energy forecasts",
+    "eta": 0.5,
+    "energy_scale_j": 100.0,
+    "constant_C": "omitted because every paired episode has the same fixed offered workload horizon"
+  },
+  "registered_assumptions_not_reported_by_source": {
+    "training_steps": 1000000,
+    "buffer_size": 100000,
+    "learning_starts": 1000,
+    "target_update_interval": 1000,
+    "exploration_initial_epsilon": 1.0,
+    "exploration_final_epsilon": 0.05,
+    "exploration_fraction": 0.3,
+    "optimizer": "Stable-Baselines3 DQN defaults except the published parameters above",
+    "checkpoint": "highest registered aggregate reward on validation only"
+  },
+  "partitions": {
+    "training": "layouts 1000..1999 and task seeds 1000000..1999999 sampled from training RNG",
+    "validation_smoke": "layouts 50..54 x task seeds 500..503",
+    "evaluation": "final-holdout-v1 is registered and SEALED; do not mark it READY until all five training seeds and checkpoint choices are frozen"
+  },
+  "commands": {
+    "train": "python -m drl.mec_ale2021 train --out target/mec/ale2021-s0 --seed 0 --steps 1000000",
+    "validate": "python -m drl.mec_ale2021 validate --runs target/mec/ale2021-s0 [...] --out target/mec/ale2021-development-validation.json",
+    "evaluate": "python -m drl.mec_ale2021 evaluate --runs target/mec/ale2021-s0 --out target/mec/ale2021-eval --with-baselines BASELINE_RUN"
+  }
+}

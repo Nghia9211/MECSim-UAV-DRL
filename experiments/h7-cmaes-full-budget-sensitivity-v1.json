@@ -1,0 +1,18 @@
+{
+  "name": "h7-cmaes-full-budget-sensitivity-v1",
+  "hypothesis": "The short-budget sigma0 and population ranking may change at the full H7 budget. At fixed budget, scenarios per candidate trade off evaluation noise against optimizer updates.",
+  "threshold": "Report all configurations and seeds. Keep the reference unless a candidate has DVR at most 5% in at least 4/5 seeds, lower mean marginal J/offered, and a paired 95% bootstrap interval entirely below zero versus the same-seed reference in at least 4/5 seeds. Rank qualifying candidates by average marginal J/offered. Development only.",
+  "source_commit": "684b9149bd7c56631764c19ee531dcd755b932e5",
+  "parent_protocol": "experiments/h7-energy-constrained.json",
+  "seeds": [5, 6, 7, 8, 9],
+  "budget": 57600,
+  "validate_every": 3840,
+  "dvr_cap": 0.05,
+  "factorial": {"sigma0": [0.1, 0.2, 0.4], "population": [12, 24, 48], "episodes": 16},
+  "evaluation_density": {"sigma0": 0.2, "population": 24, "episodes": [8, 32]},
+  "reference": {"sigma0": 0.2, "population": 24, "episodes": 16},
+  "reference_runs": "target/mec/h7-optimizer-seed-extension-v1/runs",
+  "development_pairs_sha256": "51274fe548a6f0637852c00333010760d0832c18d28f283a7d14d0e27794969a",
+  "bootstrap": {"replicates": 5000, "seed": 20261130, "unit": "matched layout-task pair, conditional on the five development layouts"},
+  "scope": "Reuse five full-budget reference runs and train fifty new runs. Keep the warm start, linear policy, v2.1 model, H7 objective, checkpoints and final holdout seal. Baseline comparisons and tuning are exploratory development evidence."
+}

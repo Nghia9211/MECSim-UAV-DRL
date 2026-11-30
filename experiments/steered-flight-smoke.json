@@ -1,0 +1,14 @@
+{
+  "name": "steered-flight-smoke",
+  "hypothesis": "Periodic flight commands and task offloading can share the event loop while retaining coherent position, link and propulsion accounting.",
+  "threshold": "The mixed-decision smoke completes and verify_mec.py passes the recorded trajectory, link and battery ledgers.",
+  "model_file": "experiments/v21-main-model.json",
+  "model": {
+    "preemptive": true,
+    "arrival_window_s": 60,
+    "trajectory": {"type": "STEERED", "speed_mps": 10, "decision_interval_s": 10, "turn_deg": 30}
+  },
+  "policies": ["SHORTEST_FINISH+EDF+NONE", "DEADLINE_ENERGY+EDF+NONE"],
+  "partition": "development",
+  "trace_tasks": 2
+}

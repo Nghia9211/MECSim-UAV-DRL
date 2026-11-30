@@ -1,0 +1,22 @@
+{
+  "name": "switching-demand-flight-pilot-v1",
+  "hypothesis": "A causal steering policy reduces deadline violations after the high-demand cluster changes, with offloading and total offered load held fixed.",
+  "threshold": "Report all workloads and seeds. An exploratory steering benefit requires lower post-switch DVR than the same-start fixed patrol. Classify total energy separately using pooled total J per offered task. Compare against both reference circles as well.",
+  "model": {
+    "arrival_window_s": 240,
+    "trajectory": {"type": "STEERED", "speed_mps": 10, "decision_interval_s": 10, "turn_deg": 30}
+  },
+  "cluster_task_share": 0.85,
+  "workload_modes": ["UNIFORM", "FIXED", "SWITCHING"],
+  "probe_pairs": [[73, 570], [73, 571], [74, 572], [74, 573]],
+  "checkpoint_pairs": [[75, 574], [76, 575]],
+  "optimizer_seeds": [30, 31],
+  "population": 4,
+  "generations": 2,
+  "sigma0": 0.2,
+  "dvr_cap": 0.05,
+  "post_switch_window_s": 60,
+  "offload_checkpoint": "target/smoke/steered-cmaes-baselines-v1/h7-cmaes-linear-s0.npy",
+  "offload_sha256": "88d4ecfeb09d8618fe7e1d06565ab44c218fee568a735fa667e537a893edb6b6",
+  "scope": "Development pilot, 96 episodes total. Same H7 weights everywhere. Fixed circles are reference baselines with their native starting positions; fixed patrol and adaptive methods all start at the centre heading east. No final holdout."
+}

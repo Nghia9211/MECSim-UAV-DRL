@@ -1,0 +1,47 @@
+{
+    "name":  "h7-trajectory-offload-pilot-v1",
+    "hypothesis":  "A preselected trajectory and frozen H7 offloader can jointly lower whole-system J per on-time task compared with the original orbit and SHORTEST_FINISH.",
+    "threshold":  "Exploratory signal: mean DVR at most 5 percent and lower pooled whole-system J per on-time task than CIRCLE 200 m plus SHORTEST_FINISH. Report all pairs and configurations; no confirmatory claim.",
+    "source_commit":  "684b9149bd7c56631764c19ee531dcd755b932e5",
+    "scope":  "Select a fixed trajectory before an episode, then choose LOCAL/UAV per task. No online routing or policy retraining. Final holdout remains sealed.",
+    "model":  "v2.1-main, preemptive EDF, no admission. Override trajectory only.",
+    "pairs":  {
+                  "layouts":  [
+                                  60,
+                                  61,
+                                  62
+                              ],
+                  "task_seeds":  [
+                                     540,
+                                     541,
+                                     542,
+                                     543
+                                 ]
+              },
+    "policies":  [
+                     "SHORTEST_FINISH+EDF+NONE",
+                     "H7_CMAES_S0+EDF+NONE"
+                 ],
+    "h7_source":  "target/mec/h7-development-684b914/runs/h7-cmaes-linear-s0/ckpt-00042240.npy",
+    "trajectories":  {
+                         "circle200":  {
+                                           "radius_m":  200,
+                                           "type":  "CIRCLE",
+                                           "speed_mps":  10
+                                       },
+                         "circle100":  {
+                                           "radius_m":  100,
+                                           "type":  "CIRCLE",
+                                           "speed_mps":  10
+                                       },
+                         "circle260":  {
+                                           "radius_m":  260,
+                                           "type":  "CIRCLE",
+                                           "speed_mps":  10
+                                       },
+                         "hover-center":  {
+                                              "type":  "STATIC"
+                                          }
+                     },
+    "episodes":  96
+}

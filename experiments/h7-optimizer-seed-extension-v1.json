@@ -1,0 +1,21 @@
+{
+  "name": "h7-optimizer-seed-extension-v1",
+  "hypothesis": "The ranking and energy savings of frozen H7 optimizers are reproducible on additional independent optimizer seeds.",
+  "threshold": "Report each optimizer separately on seeds 5–9, with the original seeds 0–4 shown alongside. Check the same 5% mean DVR cap and count how many of the five new seeds have a paired 95% CI for marginal J per offered task entirely below zero versus SHORTEST_FINISH. Combined ten-seed summaries are descriptive.",
+  "source_commit": "684b9149bd7c56631764c19ee531dcd755b932e5",
+  "parent_protocol": "experiments/h7-energy-constrained.json",
+  "original_runs": "target/mec/h7-development-684b914/runs",
+  "algorithms": ["cmaes", "ga", "de"],
+  "original_seeds": [0, 1, 2, 3, 4],
+  "additional_seeds": [5, 6, 7, 8, 9],
+  "policy": "linear",
+  "objective": "energy-constrained",
+  "dvr_cap": 0.05,
+  "budget": 57600,
+  "population": 24,
+  "episodes_per_candidate": 16,
+  "validate_every": 3840,
+  "sigma0": 0.2,
+  "development_pairs_sha256": "51274fe548a6f0637852c00333010760d0832c18d28f283a7d14d0e27794969a",
+  "scope": "Offloading only. Frozen v2.1 flight, workload, optimizer settings and checkpoint rule. No tuning with the CMA-ES sweep results. The final holdout stays SEALED."
+}
