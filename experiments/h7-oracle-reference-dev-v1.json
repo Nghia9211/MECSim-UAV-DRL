@@ -1,0 +1,11 @@
+{
+  "name": "h7-oracle-reference-dev-v1",
+  "hypothesis": "Clairvoyant rollout of SHORTEST_FINISH+EDF+NONE on a 10-pair subset of the development validation partition, as a headroom reference only (it ranks by on-time tasks then marginal energy, not the DVR-cap objective).",
+  "threshold": "Descriptive; reference for headroom, not a competitor.",
+  "model_file": "experiments/v21-main-model.json",
+  "model": {"preemptive": true},
+  "policies": ["SHORTEST_FINISH+EDF+NONE", "ORACLE_ITER:SHORTEST_FINISH+EDF+NONE"],
+  "partition": "validation-v21",
+  "oracle_limit": {"layouts": 5, "tasks": 2},
+  "trace_tasks": 1, "trace_layouts": 1, "engine": "loop", "threads": 4
+}

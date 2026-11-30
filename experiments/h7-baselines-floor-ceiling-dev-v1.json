@@ -1,0 +1,10 @@
+{
+  "name": "h7-baselines-floor-ceiling-dev-v1",
+  "hypothesis": "Floor/ceiling baselines (ALL_LOCAL, ALL_UAV, RANDOM, THRESHOLD_5) on the 150-pair development validation partition, same model as the CMA-ES development validation (e0-pre-circle, v2.1), so CMA-ES rows can be paired by workload hash. Final holdout stays sealed.",
+  "threshold": "Descriptive; none of these is expected to meet mean DVR <= 5% while using less marginal energy than SHORTEST_FINISH. Used as floor/ceiling reference for thesis tables.",
+  "model_file": "experiments/v21-main-model.json",
+  "model": {"preemptive": true},
+  "policies": ["ALL_LOCAL+EDF+NONE", "ALL_UAV+EDF+NONE", "RANDOM+EDF+NONE", "THRESHOLD_5+EDF+NONE", "SHORTEST_FINISH+EDF+NONE", "DEADLINE_ENERGY+EDF+NONE"],
+  "partition": "validation-v21",
+  "trace_tasks": 1, "trace_layouts": 1, "engine": "loop", "threads": 4
+}

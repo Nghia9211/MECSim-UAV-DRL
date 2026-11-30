@@ -1,0 +1,13 @@
+{
+  "name": "h7-scheduler-sweep-dev-v1",
+  "hypothesis": "Justify the EDF scheduler used by every v2.1 comparator: with admission fixed to NONE and two offloading rules held fixed, EDF is not dominated by FIFO, SRPT, LLF or PRIORITY_EDF on the development validation partition.",
+  "threshold": "Descriptive; EDF is justified if it has the lowest DVR (or equal DVR within paired noise) for both offloading rules without higher marginal J per offered task.",
+  "model_file": "experiments/v21-main-model.json",
+  "model": {"preemptive": true},
+  "policies": [
+    "SHORTEST_FINISH+FIFO+NONE", "SHORTEST_FINISH+EDF+NONE", "SHORTEST_FINISH+SRPT+NONE", "SHORTEST_FINISH+LLF+NONE", "SHORTEST_FINISH+PRIORITY_EDF+NONE",
+    "DEADLINE_ENERGY+FIFO+NONE", "DEADLINE_ENERGY+EDF+NONE", "DEADLINE_ENERGY+SRPT+NONE", "DEADLINE_ENERGY+LLF+NONE", "DEADLINE_ENERGY+PRIORITY_EDF+NONE"
+  ],
+  "partition": "validation-v21",
+  "trace_tasks": 1, "trace_layouts": 1, "engine": "loop", "threads": 4
+}

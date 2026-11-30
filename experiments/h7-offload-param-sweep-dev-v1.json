@@ -1,0 +1,14 @@
+{
+  "name": "h7-offload-param-sweep-dev-v1",
+  "hypothesis": "Tuned parametric offloading heuristics (THRESHOLD_x, DEADLINE_ENERGY with slack margin, SHORTEST_FINISH with finish-time bias) with EDF and NONE fixed give a harder baseline than the default heuristics. M0 and B0 must reproduce DEADLINE_ENERGY and SHORTEST_FINISH exactly.",
+  "threshold": "Descriptive; the tuned baseline is the setting with the lowest marginal J per offered task among those with mean DVR <= 5% on development validation. Number of settings tried is reported.",
+  "model_file": "experiments/v21-main-model.json",
+  "model": {"preemptive": true},
+  "policies": [
+    "THRESHOLD_0.5+EDF+NONE", "THRESHOLD_1+EDF+NONE", "THRESHOLD_2+EDF+NONE", "THRESHOLD_3+EDF+NONE", "THRESHOLD_5+EDF+NONE", "THRESHOLD_8+EDF+NONE", "THRESHOLD_12+EDF+NONE",
+    "DEADLINE_ENERGY_M0+EDF+NONE", "DEADLINE_ENERGY_M1+EDF+NONE", "DEADLINE_ENERGY_M2+EDF+NONE", "DEADLINE_ENERGY_M3+EDF+NONE", "DEADLINE_ENERGY_M5+EDF+NONE", "DEADLINE_ENERGY_M8+EDF+NONE", "DEADLINE_ENERGY_M12+EDF+NONE",
+    "SHORTEST_FINISH_B-4+EDF+NONE", "SHORTEST_FINISH_B-2+EDF+NONE", "SHORTEST_FINISH_B-1+EDF+NONE", "SHORTEST_FINISH_B0+EDF+NONE", "SHORTEST_FINISH_B1+EDF+NONE", "SHORTEST_FINISH_B2+EDF+NONE", "SHORTEST_FINISH_B4+EDF+NONE", "SHORTEST_FINISH_B8+EDF+NONE"
+  ],
+  "partition": "validation-v21",
+  "trace_tasks": 1, "trace_layouts": 1, "engine": "loop", "threads": 4
+}

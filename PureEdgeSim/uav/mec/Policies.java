@@ -39,6 +39,22 @@ public final class Policies {
             double seconds = Double.parseDouble(name.substring("THRESHOLD_".length()));
             return v -> v.local().estBacklogGc() / v.local().speedGcps() > seconds ? Decision.UAV : Decision.LOCAL;
         }
+        if (name.startsWith("DEADLINE_ENERGY_M")) {  // slack margin in seconds: a route counts as feasible only if finish <= deadline - margin
+            double margin = Double.parseDouble(name.substring("DEADLINE_ENERGY_M".length()));
+            return v -> {
+                if (!v.uav().alive()) return Decision.LOCAL;
+                boolean local = v.forecast().localFinish() <= v.task().deadline() - margin;
+                boolean uav = v.forecast().uavFinish() <= v.task().deadline() - margin;
+                if (local && uav) return v.forecast().uavEnergyJ() < v.forecast().localEnergyJ() ? Decision.UAV : Decision.LOCAL;
+                if (local) return Decision.LOCAL;
+                if (uav) return Decision.UAV;
+                return shortestFinish(v);
+            };
+        }
+        if (name.startsWith("SHORTEST_FINISH_B")) {  // bias in seconds: offload only if uavFinish < localFinish - bias (negative favours UAV)
+            double bias = Double.parseDouble(name.substring("SHORTEST_FINISH_B".length()));
+            return v -> v.uav().alive() && v.forecast().uavFinish() < v.forecast().localFinish() - bias ? Decision.UAV : Decision.LOCAL;
+        }
         return switch (name) {
             case "ALL_LOCAL" -> v -> Decision.LOCAL;
             case "ALL_UAV" -> v -> Decision.UAV;
